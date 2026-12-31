@@ -1,0 +1,140 @@
+{
+  "file": "/Users/priyanshu/Projects/midnight-apex/public/models/car.glb",
+  "errors": [],
+  "meshes": [
+    {
+      "name": "body",
+      "tris": 119178,
+      "verts": 74939,
+      "uv": true,
+      "materials": [
+        "paint",
+        "glass",
+        "carbon",
+        "interior",
+        "chrome",
+        "headlight",
+        "taillight"
+      ],
+      "skinned": false,
+      "shape_keys": 0
+    },
+    {
+      "name": "wheel_FL",
+      "tris": 8736,
+      "verts": 9962,
+      "uv": true,
+      "materials": [
+        "rubber",
+        "rim",
+        "chrome",
+        "caliper"
+      ],
+      "skinned": false,
+      "shape_keys": 0
+    },
+    {
+      "name": "wheel_FR",
+      "tris": 8736,
+      "verts": 9960,
+      "uv": true,
+      "materials": [
+        "rubber",
+        "rim",
+        "chrome",
+        "caliper"
+      ],
+      "skinned": false,
+      "shape_keys": 0
+    },
+    {
+      "name": "wheel_RL",
+      "tris": 8736,
+      "verts": 9962,
+      "uv": true,
+      "materials": [
+        "rubber",
+        "rim",
+        "chrome",
+        "caliper"
+      ],
+      "skinned": false,
+      "shape_keys": 0
+    },
+    {
+      "name": "wheel_RR",
+      "tris": 8736,
+      "verts": 9960,
+      "uv": true,
+      "materials": [
+        "rubber",
+        "rim",
+        "chrome",
+        "caliper"
+      ],
+      "skinned": false,
+      "shape_keys": 0
+    }
+  ],
+  "armatures": [],
+  "clips": [],
+  "materials": [
+    "caliper",
+    "carbon",
+    "chrome",
+    "glass",
+    "headlight",
+    "interior",
+    "paint",
+    "rim",
+    "rubber",
+    "taillight"
+  ],
+  "images": [],
+  "empties": [
+    {
+      "name": "exhaust_L",
+      "parent": "body",
+      "parent_bone": null
+    },
+    {
+      "name": "exhaust_R",
+      "parent": "body",
+      "parent_bone": null
+    },
+    {
+      "name": "headlight_L",
+      "parent": "body",
+      "parent_bone": null
+    },
+    {
+      "name": "headlight_R",
+      "parent": "body",
+      "parent_bone": null
+    },
+    {
+      "name": "underglow",
+      "parent": "body",
+      "parent_bone": null
+    }
+  ],
+  "bounds_m": {
+    "min": [
+      -1.145,
+      -2.3,
+      0.0
+    ],
+    "max": [
+      1.1449,
+      2.3,
+      1.3583
+    ],
+    "size": [
+      2.2899,
+      4.6,
+      1.3583
+    ]
+  },
+  "height_m": 1.3583,
+  "render": "art/inspect/roundtrip/roundtrip_clay_threequarter.png"
+}

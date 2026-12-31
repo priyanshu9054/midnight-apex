@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SegmentField } from './SegmentField';
 import {
-  buildRibbon, makeAsphaltMaterial, makeRadialGlow, mergeAll, sampleFrames, wallQuad,
+  buildRibbon, makeAsphaltMaterial, makeRadialGlow, makeSoftMask, mergeAll, sampleFrames, wallQuad,
   type Frame,
 } from './roadkit';
 import { buildBlock, createCityMaterials, emptyBuckets, finishBlocks } from './buildings';
@@ -593,7 +593,7 @@ function buildWetDecals(frames: Frame[], rng: () => number): THREE.Group {
     if (f.distance < next) continue;
     next += 9 + rng() * 15;
     const across = (rng() - 0.5) * (ROAD_WIDTH - 3);
-    const size = 4 + rng() * 11;
+    const size = 2.2 + rng() * 5.2;
     const p = new THREE.PlaneGeometry(size, size * (0.5 + rng() * 0.8));
     p.rotateX(-Math.PI / 2);
     p.rotateZ(rng() * Math.PI);
@@ -602,7 +602,7 @@ function buildWetDecals(frames: Frame[], rng: () => number): THREE.Group {
 
     if (rng() < 0.55) {
       const side = rng() < 0.5 ? -1 : 1;
-      const s = new THREE.PlaneGeometry(10 + rng() * 10, 13 + rng() * 10);
+      const s = new THREE.PlaneGeometry(7 + rng() * 7, 9 + rng() * 8);
       s.rotateX(-Math.PI / 2);
       s.translate(
         f.pos.x + f.right.x * (HALF - 2) * side, 0.04,
@@ -613,23 +613,27 @@ function buildWetDecals(frames: Frame[], rng: () => number): THREE.Group {
   }
 
   const puddleMesh = new THREE.Mesh(mergeAll(puddles)!, new THREE.MeshStandardMaterial({
-    map: makeRadialGlow(),
+    // Falloff through alphaMap so the edge is damp tarmac, not a cut-out slab.
+    alphaMap: makeSoftMask(),
     color: PALETTE.wetAsphalt,
-    roughness: 0.02,
-    metalness: 0.55,
-    envMapIntensity: 3.4,
+    roughness: 0.04,
+    metalness: 0.45,
+    envMapIntensity: 2.8,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.78,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   }));
   puddleMesh.renderOrder = 1;
   out.add(puddleMesh);
 
   const spillMesh = new THREE.Mesh(mergeAll(spills)!, new THREE.MeshBasicMaterial({
-    map: makeRadialGlow(),
+    map: makeSoftMask(),
     color: PALETTE.amber,
     transparent: true,
-    opacity: 0.2,
+    opacity: 0.13,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   }));

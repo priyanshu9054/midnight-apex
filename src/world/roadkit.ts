@@ -130,6 +130,33 @@ export function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry | 
   return merged;
 }
 
+/**
+ * Radial falloff written into RGB, with alpha left at 1.
+ *
+ * makeRadialGlow() paints white at a falling alpha, so its colour channels are
+ * white everywhere and only its alpha varies. That is fine for an additive
+ * pool, but as an alphaMap (three.js reads the green channel) it is fully
+ * opaque, and as a colour map on a reflective material it produces a
+ * hard-edged mirror slab on the road. Masks need the falloff in RGB.
+ */
+export function makeSoftMask(size = 128): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, size, size);
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.4, '#c8c8c8');
+  g.addColorStop(0.72, '#3c3c3c');
+  g.addColorStop(1, '#000000');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
 /** Soft radial falloff, used for fake light pools and puddle glow. */
 export function makeRadialGlow(size = 128): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -179,13 +206,26 @@ export function makeAsphaltMaterial(totalLength: number, roadWidth: number, dash
   ctx.fillStyle = '#d7dde6';
   ctx.fillRect(size * 0.025, 0, size * 0.015, size);
   ctx.fillRect(size * 0.96, 0, size * 0.015, size);
-  ctx.fillStyle = '#e8c23c';
+  // Worn warm white, not saturated amber. A saturated yellow marking reads
+  // yellow-green under this district's cyan key light, which is what made the
+  // centre line look like a striped green patch behind the car.
+  ctx.fillStyle = '#cdc6b6';
   if (dashed) {
-    for (let y = 0; y < size; y += size / 4) ctx.fillRect(size * 0.492, y, size * 0.016, size / 8);
+    for (let y = 0; y < size; y += size / 4) ctx.fillRect(size * 0.492, y, size * 0.015, size / 8);
   } else {
     ctx.fillRect(size * 0.478, 0, size * 0.012, size);
     ctx.fillRect(size * 0.506, 0, size * 0.012, size);
   }
+  // Chip the markings so they read as painted-and-worn, not printed on.
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 420; i++) {
+    const r = 1 + Math.random() * 3.5;
+    ctx.beginPath();
+    ctx.arc(Math.random() * size, Math.random() * size, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${0.25 + Math.random() * 0.5})`;
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
 
   const map = new THREE.CanvasTexture(canvas);
   map.wrapS = THREE.ClampToEdgeWrapping;

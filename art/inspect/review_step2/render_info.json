@@ -1,0 +1,47 @@
+{
+  "blend": "/Users/priyanshu/Projects/midnight-apex/art/inspect/car_step2.blend",
+  "mode": "clay",
+  "engine": "workbench",
+  "bbox_min": [
+    -0.9385000467300415,
+    -2.299898386001587,
+    0.0
+  ],
+  "bbox_max": [
+    0.9385000467300415,
+    2.299999952316284,
+    1.3583178520202637
+  ],
+  "size_xyz": [
+    1.877000093460083,
+    4.599898338317871,
+    1.3583178520202637
+  ],
+  "objects": [
+    "body",
+    "wheel_FL",
+    "wheel_FR",
+    "wheel_RL",
+    "wheel_RR"
+  ],
+  "renders": {
+    "threequarter": {
+      "file": "art/inspect/review_step2/clay_threequarter.png",
+      "az_el_lens": [
+        35,
+        15,
+        50
+      ],
+      "distance": 8.539179918206766
+    },
+    "front": {
+      "file": "art/inspect/review_step2/clay_front.png",
+      "az_el_lens": [
+        0,
+        0,
+        0
+      ],
+      "distance": 6.2999491691589355
+    }
+  }
+}

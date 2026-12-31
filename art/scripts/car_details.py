@@ -37,6 +37,86 @@ def _section_at(z):
     return pts, segs
 
 
+_SECTION_CACHE = {}
+
+
+def section_cached(z):
+    key = round(z, 4)
+    if key not in _SECTION_CACHE:
+        _SECTION_CACHE[key] = _section_at(key)
+    return _SECTION_CACHE[key]
+
+
+def body_half_width_to_z(x, height, z_lo=1.70, z_hi=2.32, steps=42):
+    """How far forward the shell reaches at a given lateral x and height.
+
+    Used to find the real plane of a lamp aperture, which is not flat: the
+    nose tapers, so the outboard edge of the cluster ends further back than
+    its inboard edge.
+    """
+    best = z_lo
+    for i in range(steps):
+        z = z_lo + (z_hi - z_lo) * i / (steps - 1)
+        if body_half_width(z, height) >= abs(x):
+            best = z
+    return best
+
+
+def body_half_width(z, height):
+    """Half-width of the body shell at a fore/aft position and a height.
+
+    Every bolt-on part used to carry a hardcoded X. When the shell was rebuilt
+    from the reference measurements the shell moved and the parts did not, so
+    skirts, splitter and mirrors ended up hanging in mid air. Parts now ask the
+    shell where its surface actually is.
+    """
+    pts, _segs = section_cached(z)
+    best = 0.0
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        lo, hi = min(a.y, b.y), max(a.y, b.y)
+        if lo - 1e-6 <= height <= hi + 1e-6:
+            t = 0.0 if abs(b.y - a.y) < 1e-9 else (height - a.y) / (b.y - a.y)
+            best = max(best, a.x + (b.x - a.x) * t)
+    if best <= 0.0:
+        # Above the roof or below the floor: fall back to the widest point.
+        best = max(p.x for p in pts)
+    return best
+
+
+def swept_blade(name, z0, z1, h_lo, h_hi, out, steps=22, sink=0.012, side=1):
+    """A blade that follows the body surface: side skirt, splitter, canard.
+
+    Built from the shell's own outline at each station, pushed `out` metres
+    proud and `sink` metres into the panel so it reads as bolted on rather
+    than hovering beside the car.
+    """
+    rings = []
+    for i in range(steps):
+        z = z0 + (z1 - z0) * i / (steps - 1)
+        wl = body_half_width(z, h_lo)
+        wh = body_half_width(z, h_hi)
+        rings.append((z, wl, wh))
+
+    verts, faces = [], []
+    for z, wl, wh in rings:
+        verts.append(C.to_blender(side * (wl - sink), h_lo, z))
+        verts.append(C.to_blender(side * (wh - sink), h_hi, z))
+        verts.append(C.to_blender(side * (wh + out * 0.72), h_hi, z))
+        verts.append(C.to_blender(side * (wl + out), h_lo, z))
+    n = 4
+    for i in range(len(rings) - 1):
+        a, b = i * n, (i + 1) * n
+        for k in range(n):
+            k2 = (k + 1) % n
+            faces.append((a + k, a + k2, b + k2, b + k))
+    faces.append((0, 1, 2, 3))
+    last = (len(rings) - 1) * n
+    faces.append((last + 3, last + 2, last + 1, last + 0))
+    # new_object recalculates normals, so the mirrored side comes out correct.
+    return C.new_object(name, verts, faces)
+
+
 def _seg_slice(segs, lo, hi):
     idx = [i for i, s in enumerate(segs) if lo <= s <= hi]
     return min(idx), max(idx)
@@ -159,16 +239,23 @@ def build_front(shell, mats):
         # Two deep reflector bowls per side, each with its own emissive lens.
         # A single flat panel always reads as a sticker; projectors read as a
         # headlight even at a distance.
+        # The aperture plane is wherever the shell actually ends across the
+        # cluster's width, and the lamp internals sit behind it. Placing them
+        # relative to the lamp box instead let the bowls poke out of the nose
+        # like gun barrels.
+        aperture = min(body_half_width_to_z(x, cy) for x in
+                       (x0 + 0.02, (x0 + x1) * 0.5, x1 - 0.02))
+        face = aperture - 0.030
         bowls, lenses = [], []
-        for k, off in enumerate((-0.122, 0.116)):
-            r = 0.080 if k == 0 else 0.068
+        for k, off in enumerate((-0.108, 0.100)):
+            r = 0.072 if k == 0 else 0.060
             bowls.append(C.revolve(f'bowl{side}{k}', [
-                (z1 - 0.126, 0.0008), (z1 - 0.034, 0.0008),
-                (z1 - 0.034, r), (z1 - 0.074, r * 0.84), (z1 - 0.126, r * 0.30),
+                (face - 0.095, 0.0008), (face, 0.0008),
+                (face, r), (face - 0.042, r * 0.84), (face - 0.095, r * 0.30),
             ], segments=30, offset=(cx + off * side, cy, 0.0), axis='Z'))
             lenses.append(C.revolve(f'proj{side}{k}', [
-                (z1 - 0.060, 0.0008), (z1 - 0.040, 0.0008),
-                (z1 - 0.040, r * 0.82), (z1 - 0.060, r * 0.82),
+                (face - 0.030, 0.0008), (face - 0.012, 0.0008),
+                (face - 0.012, r * 0.82), (face - 0.030, r * 0.82),
             ], segments=30, offset=(cx + off * side, cy, 0.0), axis='Z'))
         bowl = C.join(bowls, f'lamp_bowls{side}')
         C.set_material(bowl, mats['chrome'])
@@ -183,17 +270,20 @@ def build_front(shell, mats):
         # were tried and both put the headlights out.
 
     # --- splitter and canards ---------------------------------------------
-    splitter = C.bevel_box('splitter', -0.985, 0.985, 0.104, 0.134, 1.98, 2.300, 0.009)
+    splitter = C.join([swept_blade(f'splitter{sd}', 1.86, 2.272, 0.100, 0.150,
+                                   0.075, steps=18, side=sd) for sd in (-1, 1)], 'splitter')
     C.set_material(splitter, mats['carbon'])
     made.append(splitter)
     for side in (-1, 1):
-        fin = C.bevel_box(f'splitter_fin{side}', min(side * 0.715, side * 0.745),
-                          max(side * 0.715, side * 0.745),
-                          0.128, 0.200, 2.07, 2.272, 0.006)
+        fx = body_half_width(2.16, 0.14)
+        fin = C.bevel_box(f'splitter_fin{side}', min(side * fx, side * (fx + 0.030)),
+                          max(side * fx, side * (fx + 0.030)),
+                          0.128, 0.200, 2.07, 2.250, 0.006)
         C.set_material(fin, mats['carbon'])
         made.append(fin)
-        canard = C.bevel_box(f'canard{side}', min(side * 0.805, side * 1.005),
-                             max(side * 0.805, side * 1.005),
+        cx0 = body_half_width(2.12, 0.31) - 0.02
+        canard = C.bevel_box(f'canard{side}', min(side * cx0, side * (cx0 + 0.165)),
+                             max(side * cx0, side * (cx0 + 0.165)),
                              0.300, 0.320, 2.06, 2.212, 0.006)
         C.rotate_local(canard, (-7, 0, 0), (side * 0.905, 0.310, 2.14))
         C.set_material(canard, mats['carbon'])
@@ -205,10 +295,13 @@ def build_front(shell, mats):
 def _lamp_box(side):
     """Headlight cluster box: x/y extents, pocket back wall, and the plane the
     lens sits on. The cutter extends past the last value; see build_front."""
-    inner, outer = 0.420, 0.895
+    # The nose tapers hard: the cluster has to fit the panel it sits in, so
+    # the outer edge is read off the shell rather than guessed.
+    inner = 0.205
+    outer = body_half_width(2.075, 0.620) - 0.018
     x0 = min(side * inner, side * outer)
     x1 = max(side * inner, side * outer)
-    return (x0, x1, 0.544, 0.700, 1.990, 2.196)
+    return (x0, x1, 0.540, 0.690, 1.940, 2.118)
 
 
 def _mesh_panel(name, x0, x1, y0, y1, z, cols, rows, bar=0.010):
@@ -309,9 +402,10 @@ def build_sides(shell, mats):
                                    min(side * 0.185, side * 0.495),
                                    max(side * 0.185, side * 0.495),
                                    0.790, 0.920, 1.300, 1.660, 0.012))
+        gx = body_half_width(1.02, 0.54)
         cutters.append(C.bevel_box(f'cut_gill{side}',
-                                   min(side * 0.930, side * 1.060),
-                                   max(side * 0.930, side * 1.060),
+                                   min(side * (gx - 0.075), side * (gx + 0.14)),
+                                   max(side * (gx - 0.075), side * (gx + 0.14)),
                                    0.470, 0.610, 0.930, 1.110, 0.013))
     C.boolean_each(shell, cutters)
 
@@ -331,30 +425,38 @@ def build_sides(shell, mats):
         for i in range(3):
             y = 0.488 + i * 0.038
             gills.append(C.bevel_box(f'gl{side}{i}',
-                                     min(side * 0.940, side * 1.000),
-                                     max(side * 0.940, side * 1.000),
+                                     min(side * (gx - 0.060), side * (gx + 0.004)),
+                                     max(side * (gx - 0.060), side * (gx + 0.004)),
                                      y, y + 0.020, 0.945, 1.095, 0.005))
         gl = C.join(gills, f'wing_gills{side}')
         C.set_material(gl, mats['carbon'])
         made.append(gl)
 
-        skirt = C.bevel_box(f'skirt{side}', min(side * 0.935, side * 0.988),
-                            max(side * 0.935, side * 0.988),
-                            0.118, 0.238, -1.28, 1.16, 0.010)
+        skirt = swept_blade(f'skirt{side}', -1.30, 1.18, 0.122, 0.246, 0.052, side=side)
         C.set_material(skirt, mats['carbon'])
         made.append(skirt)
 
-        # Mirror: stalk plus a teardrop-ish shell.
-        stalk = C.bevel_box(f'mirror_stalk{side}', min(side * 0.955, side * 1.045), max(side * 0.955, side * 1.045),
+        # Mirror: a stalk that starts on the door skin, plus a shell. The X
+        # values are read off the shell so the mirror cannot end up hovering
+        # beside the car the way the hardcoded ones did.
+        base_x = body_half_width(0.722, 0.862) - 0.010
+        stalk = C.bevel_box(f'mirror_stalk{side}',
+                            min(side * base_x, side * (base_x + 0.075)),
+                            max(side * base_x, side * (base_x + 0.075)),
                             0.836, 0.878, 0.690, 0.752, 0.011)
         C.set_material(stalk, mats['carbon'])
         made.append(stalk)
-        shell_m = C.bevel_box(f'mirror{side}', min(side * 1.020, side * 1.145), max(side * 1.020, side * 1.145),
+        shell_m = C.bevel_box(f'mirror{side}',
+                              min(side * (base_x + 0.060), side * (base_x + 0.160)),
+                              max(side * (base_x + 0.060), side * (base_x + 0.160)),
                               0.858, 0.938, 0.645, 0.822, 0.024)
         C.set_material(shell_m, mats['paint'])
         made.append(shell_m)
 
-        handle = C.bevel_box(f'handle{side}', min(side * 0.955, side * 0.990), max(side * 0.955, side * 0.990),
+        hx = body_half_width(-0.225, 0.778) - 0.010
+        handle = C.bevel_box(f'handle{side}',
+                             min(side * hx, side * (hx + 0.035)),
+                             max(side * hx, side * (hx + 0.035)),
                              0.760, 0.796, -0.300, -0.150, 0.009)
         C.set_material(handle, mats['carbon'])
         made.append(handle)

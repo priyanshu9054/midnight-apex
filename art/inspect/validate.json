@@ -1,0 +1,188 @@
+{
+  "blend": "/Users/priyanshu/Projects/midnight-apex/art/inspect/car_inspect.blend",
+  "summary": {
+    "tris_by_lod": {
+      "0": 154122
+    },
+    "fail": [
+      "LOD0 tris 154122 exceed budget 120000",
+      "body: no UV layer",
+      "wheel_FL: no UV layer",
+      "wheel_FR: no UV layer",
+      "wheel_RL: no UV layer",
+      "wheel_RR: no UV layer"
+    ],
+    "warn": [
+      "body: 2792 ngons",
+      "body: 6 zero-area faces",
+      "body: 149 doubled vertices within 0.0001",
+      "wheel_FL: numeric suffix in object or mesh name",
+      "wheel_FL: 424 ngons",
+      "wheel_FL: 159 doubled vertices within 0.0001",
+      "wheel_FR: numeric suffix in object or mesh name",
+      "wheel_FR: 424 ngons",
+      "wheel_FR: 158 doubled vertices within 0.0001",
+      "wheel_RL: numeric suffix in object or mesh name",
+      "wheel_RL: 424 ngons",
+      "wheel_RL: 159 doubled vertices within 0.0001",
+      "wheel_RR: numeric suffix in object or mesh name",
+      "wheel_RR: 424 ngons",
+      "wheel_RR: 158 doubled vertices within 0.0001"
+    ]
+  },
+  "objects": [
+    {
+      "name": "body",
+      "type": "MESH",
+      "warn": [
+        "2792 ngons",
+        "6 zero-area faces",
+        "149 doubled vertices within 0.0001"
+      ],
+      "fail": [
+        "no UV layer"
+      ],
+      "info": {
+        "tris_evaluated": 119178,
+        "verts_evaluated": 59759,
+        "verts": 59759,
+        "faces": 55576,
+        "boundary_edges": 0,
+        "nonmanifold_edges": 0,
+        "islands": 110,
+        "materials": [
+          "paint",
+          "glass",
+          "carbon",
+          "interior",
+          "chrome",
+          "headlight",
+          "taillight"
+        ],
+        "modifiers": [
+          "NODES:Smooth by Angle"
+        ]
+      }
+    },
+    {
+      "name": "wheel_FL",
+      "type": "MESH",
+      "warn": [
+        "numeric suffix in object or mesh name",
+        "424 ngons",
+        "159 doubled vertices within 0.0001"
+      ],
+      "fail": [
+        "no UV layer"
+      ],
+      "info": {
+        "tris_evaluated": 8736,
+        "verts_evaluated": 4390,
+        "verts": 4390,
+        "faces": 3618,
+        "boundary_edges": 0,
+        "nonmanifold_edges": 0,
+        "islands": 61,
+        "materials": [
+          "rubber",
+          "rim",
+          "chrome",
+          "caliper"
+        ],
+        "modifiers": [
+          "NODES:Smooth by Angle"
+        ]
+      }
+    },
+    {
+      "name": "wheel_FR",
+      "type": "MESH",
+      "warn": [
+        "numeric suffix in object or mesh name",
+        "424 ngons",
+        "158 doubled vertices within 0.0001"
+      ],
+      "fail": [
+        "no UV layer"
+      ],
+      "info": {
+        "tris_evaluated": 8736,
+        "verts_evaluated": 4390,
+        "verts": 4390,
+        "faces": 3618,
+        "boundary_edges": 0,
+        "nonmanifold_edges": 0,
+        "islands": 61,
+        "materials": [
+          "rubber",
+          "rim",
+          "chrome",
+          "caliper"
+        ],
+        "modifiers": [
+          "NODES:Smooth by Angle"
+        ]
+      }
+    },
+    {
+      "name": "wheel_RL",
+      "type": "MESH",
+      "warn": [
+        "numeric suffix in object or mesh name",
+        "424 ngons",
+        "159 doubled vertices within 0.0001"
+      ],
+      "fail": [
+        "no UV layer"
+      ],
+      "info": {
+        "tris_evaluated": 8736,
+        "verts_evaluated": 4390,
+        "verts": 4390,
+        "faces": 3618,
+        "boundary_edges": 0,
+        "nonmanifold_edges": 0,
+        "islands": 61,
+        "materials": [
+          "rubber",
+          "rim",
+          "chrome",
+          "caliper"
+        ],
+        "modifiers": [
+          "NODES:Smooth by Angle"
+        ]
+      }
+    },
+    {
+      "name": "wheel_RR",
+      "type": "MESH",
+      "warn": [
+        "numeric suffix in object or mesh name",
+        "424 ngons",
+        "158 doubled vertices within 0.0001"
+      ],
+      "fail": [
+        "no UV layer"
+      ],
+      "info": {
+        "tris_evaluated": 8736,
+        "verts_evaluated": 4390,
+        "verts": 4390,
+        "faces": 3618,
+        "boundary_edges": 0,
+        "nonmanifold_edges": 0,
+        "islands": 61,
+        "materials": [
+          "rubber",
+          "rim",
+          "chrome",
+          "caliper"
+        ],
+        "modifiers": [
+          "NODES:Smooth by Angle"
+        ]
+      }
+    }
+  ]
+}

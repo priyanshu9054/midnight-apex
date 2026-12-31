@@ -400,20 +400,77 @@ def add_subsurf(obj, levels, render=None):
     return m
 
 
-def boolean(obj, cutter, operation='DIFFERENCE', apply_now=True):
+def _tris(obj):
+    return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+
+
+def _apply_boolean(obj, cutter, operation, solver):
     m = obj.modifiers.new(f'bool_{cutter.name}', 'BOOLEAN')
     m.object = cutter
     m.operation = operation
-    m.solver = 'EXACT'
-    if apply_now:
-        select_only(obj)
-        try:
-            bpy.ops.object.modifier_apply(modifier=m.name)
-        except RuntimeError as err:
-            print(f"  ! boolean {cutter.name} failed: {err}")
+    try:
+        m.solver = solver
+    except TypeError:
+        m.solver = 'EXACT'
+    select_only(obj)
+    try:
+        bpy.ops.object.modifier_apply(modifier=m.name)
+        return True
+    except RuntimeError as err:
+        print(f'  ! boolean {cutter.name} [{solver}] raised: {err}')
+        if m.name in obj.modifiers:
             obj.modifiers.remove(m)
-            return False
-    return True
+        return False
+
+
+def boolean(obj, cutter, operation='DIFFERENCE', apply_now=True):
+    """Boolean with collapse detection.
+
+    Blender's EXACT solver can consume a mesh entirely and still report
+    success: the modifier applies, no error is raised, and the target is left
+    with a handful of faces. That happened repeatedly here and each time it
+    cost an hour to find, because the failure is downstream and silent. So the
+    triangle count is checked across the operation, and a collapse is rolled
+    back and retried on the other solver before giving up.
+    """
+    if not apply_now:
+        m = obj.modifiers.new(f'bool_{cutter.name}', 'BOOLEAN')
+        m.object = cutter
+        m.operation = operation
+        m.solver = 'EXACT'
+        return True
+
+    before = _tris(obj)
+    backup = obj.data.copy()
+
+    solvers = ['EXACT', 'FAST']
+    try:
+        if 'MANIFOLD' in {i.identifier for i in
+                          bpy.types.BooleanModifier.bl_rna.properties['solver'].enum_items}:
+            solvers.insert(1, 'MANIFOLD')
+    except Exception:
+        pass
+
+    for solver in solvers:
+        ok = _apply_boolean(obj, cutter, operation, solver)
+        after = _tris(obj)
+        # A difference should never remove most of the model.
+        collapsed = after < before * 0.5
+        if ok and not collapsed:
+            bpy.data.meshes.remove(backup)
+            return True
+        if collapsed:
+            print(f'  ! boolean {cutter.name} [{solver}] collapsed '
+                  f'{before} -> {after} tris; rolling back')
+        old_mesh = obj.data
+        obj.data = backup.copy()
+        bpy.data.meshes.remove(old_mesh)
+
+    print(f'  ! boolean {cutter.name} skipped: no solver survived')
+    old_mesh = obj.data
+    obj.data = backup
+    bpy.data.meshes.remove(old_mesh)
+    return False
 
 
 def shade_smooth(obj, angle_deg=38.0):
