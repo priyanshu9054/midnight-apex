@@ -7,6 +7,7 @@ art/
   car.blend          Blender source, written by the build script
   preview/           turntable renders used while modelling (git-ignored)
   scripts/
+    measure_ref.py   measures the reference shell into body_profile.py
     build_car.py     entry point: builds, previews, unwraps and exports
     body_profile.py  the car's shape, as a table of control cross-sections
     car_details.py   lamps, grilles, vents, aero, panel gaps, interior
@@ -30,6 +31,22 @@ Useful flags after `--`: `--preview`, `--clay` (matte override), `--ortho`
 The script writes `art/car.blend` and `public/models/car.glb`, and refuses to
 export if any required node is missing.
 
+## Measuring the reference
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background \
+    --python art/scripts/measure_ref.py
+```
+
+Imports the reference body shell from git-ignored `references/`, clips the
+sprue frame and the parts row off it, scales it to the spec box
+(4.60 x 1.78 x 1.36 m), then raycasts a grid at it to recover the half-width
+at every height of every station. The eight key points per station are fitted
+to that profile and written straight into `body_profile.py` — which is why
+that table says not to hand-edit it.
+
+The reference mesh is never copied into the model: only the numbers are.
+
 ## The design
 
 An original late-1990s Japanese widebody GT coupe: long flat bonnet, boxy
@@ -45,8 +62,8 @@ nothing is a replica, and the photographs are git-ignored and never shipped.
 ## Pipeline notes
 
 Tripo was unreachable in this environment, so the car is modelled entirely in
-Blender by script rather than generated from images. Four things cost real
-time to discover and are worth knowing before editing:
+Blender by script. Six things cost real time to discover and are worth knowing
+before editing:
 
 1. **Cutter normals matter.** `new_object()` recalculates them. An inside-out
    cutter makes a boolean DIFFERENCE silently remove nothing.
@@ -57,6 +74,12 @@ time to discover and are worth knowing before editing:
    depth; a cutter face landing near the skin makes the solver degenerate.
 4. **Material indices are assigned after the slots exist.** Writing them
    through bmesh first clamps them all to zero.
+5. **Nothing goes in front of an emissive lamp lens.** A transmissive pane
+   dims it; a bevelled box bezel is a lid. Both were tried and both put the
+   headlights out.
+6. **Feature detection on a measured profile is a trap.** The sharpest
+   narrowing is the roof crown, not the beltline, so sampling at fixed
+   fractions of the body height is both simpler and far more reliable.
 
 ## Contract the exported car must satisfy
 

@@ -225,9 +225,21 @@ async function tryLoadGlb(materials: ReturnType<typeof createCarMaterials>): Pro
 
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    // glTF transmission is costly and renders very dark at night. Trade it
+    // for a plain tinted, reflective pane, which reads better and is cheaper.
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const phys = mat as THREE.MeshPhysicalMaterial;
+      if (phys?.name === 'glass') {
+        phys.transmission = 0;
+        phys.transparent = true;
+        phys.opacity = 0.62;
+        phys.roughness = 0.08;
+        phys.metalness = 0.25;
+        phys.envMapIntensity = 2.4;
+      }
     }
   });
 

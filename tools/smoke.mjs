@@ -118,8 +118,9 @@ await resetCar();
 if (!accelResult.marks[100] || Math.abs(accelResult.marks[100] - 3.5) > 0.35) {
   problems.push(`0-100 km/h measured ${accelResult.marks[100]?.toFixed(2) ?? 'never'}s, target 3.50s`);
 }
-if (Math.abs(accelResult.top - 260) > 8) {
-  problems.push(`top speed measured ${accelResult.top.toFixed(1)} km/h, target 260`);
+// Target comes from the 2F2F spec sheet: 280 km/h, 1560 kg, AWD.
+if (Math.abs(accelResult.top - 280) > 8) {
+  problems.push(`top speed measured ${accelResult.top.toFixed(1)} km/h, target 280`);
 }
 
 // ------------------------------------------------------------------ nitro

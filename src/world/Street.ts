@@ -6,6 +6,7 @@ import {
 } from './roadkit';
 import { buildBlock, createCityMaterials, emptyBuckets, finishBlocks } from './buildings';
 import { makeNoiseTexture } from '../car/geometry/textures';
+import { PALETTE, buildContainerYard, buildCranes, buildFloodMasts } from './dockyard';
 
 export interface DistrictBuild {
   group: THREE.Group;
@@ -72,10 +73,11 @@ export function buildStreetDistrict(): DistrictBuild {
   const ground = new THREE.Mesh(
     groundPlane(),
     new THREE.MeshStandardMaterial({
-      color: 0x16191f,
+      color: 0x14171d,
       roughnessMap: tiledNoise(220),
-      roughness: 0.9,
-      metalness: 0.04,
+      roughness: 0.62,
+      metalness: 0.18,
+      envMapIntensity: 1.4,
     }),
   );
   ground.name = 'ground';
@@ -144,18 +146,29 @@ export function buildStreetDistrict(): DistrictBuild {
       startDistance: 6, endDistance: boulevardEnd - 20,
     }, buckets, rng);
   }
-  // Back strip: lower, plainer, fewer signs — warehouses and lock-ups.
+  // Back strip: the dockyard. Low sheds behind stacked containers, lit by
+  // floodlight masts rather than shopfronts.
   const alleyStart = distanceAtZ(frames, 250, true);
+  const yardFrom = alleyStart + 40;
+  const yardTo = total - 60;
   for (const side of [-1, 1]) {
     buildBlock(frames, {
-      setback: BUILDING_LINE, side,
-      minHeight: 7, maxHeight: 16,
-      minWidth: 22, maxWidth: 40,
-      shopChance: 0.3, neonChance: 0.26, gap: 5.0,
-      startDistance: alleyStart + 40, endDistance: total - 60,
+      setback: BUILDING_LINE + 26, side,
+      minHeight: 6, maxHeight: 12,
+      minWidth: 26, maxWidth: 46,
+      shopChance: 0.12, neonChance: 0.14, gap: 9.0,
+      startDistance: yardFrom, endDistance: yardTo,
     }, buckets, rng);
   }
   finishBlocks(buckets, cityMats, group);
+
+  group.add(buildContainerYard(frames, yardFrom, yardTo, BUILDING_LINE, rng));
+  group.add(buildFloodMasts(frames, yardFrom, yardTo, BUILDING_LINE, makeRadialGlow(), rng));
+  group.add(buildCranes([
+    { x: 150, z: -40, yaw: Math.PI / 2 },
+    { x: 150, z: 90, yaw: Math.PI / 2 },
+    { x: 150, z: -170, yaw: Math.PI / 2 },
+  ]));
 
   // -------------------------------------------------- lights, palms, props
   group.add(buildStreetLights(frames, rng));
@@ -294,10 +307,10 @@ function buildStreetLights(frames: Frame[], rng: () => number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: 0x1b1f28, roughness: 0.6, metalness: 0.5 })));
   out.add(new THREE.Mesh(mergeAll(heads)!,
     new THREE.MeshStandardMaterial({
-      color: 0x15181f, emissive: 0xffd2a0, emissiveIntensity: 2.6, roughness: 0.4,
+      color: 0x15181f, emissive: PALETTE.amber, emissiveIntensity: 2.8, roughness: 0.4,
     })));
   const poolMesh = new THREE.Mesh(mergeAll(pools)!, new THREE.MeshBasicMaterial({
-    map: makeRadialGlow(), color: 0xffc98a, transparent: true, opacity: 0.55,
+    map: makeRadialGlow(), color: PALETTE.amber, transparent: true, opacity: 0.5,
     blending: THREE.AdditiveBlending, depthWrite: false,
   }));
   poolMesh.renderOrder = 1;
@@ -455,7 +468,7 @@ function buildParkedCars(frames: Frame[], endDistance: number, rng: () => number
   });
   if (glowParts.length) {
     const glow = new THREE.Mesh(mergeAll(glowParts)!, new THREE.MeshBasicMaterial({
-      map: makeRadialGlow(), color: 0x3df0ff, transparent: true, opacity: 0.4,
+      map: makeRadialGlow(), color: PALETTE.cyan, transparent: true, opacity: 0.45,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     glow.renderOrder = 2;
@@ -578,9 +591,9 @@ function buildWetDecals(frames: Frame[], rng: () => number): THREE.Group {
   let next = 12;
   for (const f of frames) {
     if (f.distance < next) continue;
-    next += 16 + rng() * 26;
+    next += 9 + rng() * 15;
     const across = (rng() - 0.5) * (ROAD_WIDTH - 3);
-    const size = 3 + rng() * 8;
+    const size = 4 + rng() * 11;
     const p = new THREE.PlaneGeometry(size, size * (0.5 + rng() * 0.8));
     p.rotateX(-Math.PI / 2);
     p.rotateZ(rng() * Math.PI);
@@ -601,12 +614,12 @@ function buildWetDecals(frames: Frame[], rng: () => number): THREE.Group {
 
   const puddleMesh = new THREE.Mesh(mergeAll(puddles)!, new THREE.MeshStandardMaterial({
     map: makeRadialGlow(),
-    color: 0x0a0e18,
-    roughness: 0.03,
+    color: PALETTE.wetAsphalt,
+    roughness: 0.02,
     metalness: 0.55,
-    envMapIntensity: 2.6,
+    envMapIntensity: 3.4,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.9,
     depthWrite: false,
   }));
   puddleMesh.renderOrder = 1;
@@ -614,9 +627,9 @@ function buildWetDecals(frames: Frame[], rng: () => number): THREE.Group {
 
   const spillMesh = new THREE.Mesh(mergeAll(spills)!, new THREE.MeshBasicMaterial({
     map: makeRadialGlow(),
-    color: 0xff8a3c,
+    color: PALETTE.amber,
     transparent: true,
-    opacity: 0.17,
+    opacity: 0.2,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   }));

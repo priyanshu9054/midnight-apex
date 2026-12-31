@@ -91,14 +91,14 @@ def longitudinal_gap(name, seg_pos, z0, z1, steps=18, width=0.0032,
 def cut_panel_gaps(shell):
     groups = [
         # bonnet: cowl shut line and the leading edge
-        transverse_gap('gap_bonnet_rear', 0.885, P.SEG_FENDER, P.SEG_ROOF),
-        transverse_gap('gap_bonnet_front', 2.015, P.SEG_FENDER, P.SEG_ROOF),
+        transverse_gap('gap_bonnet_rear', 0.905, P.SEG_FENDER, P.SEG_ROOF),
+        transverse_gap('gap_bonnet_front', 1.965, P.SEG_FENDER, P.SEG_ROOF),
         # doors
-        transverse_gap('gap_door_front', 0.845, P.SEG_SILL, P.SEG_GLASS),
-        transverse_gap('gap_door_rear', -0.615, P.SEG_SILL, P.SEG_GLASS),
+        transverse_gap('gap_door_front', 0.870, P.SEG_SILL, P.SEG_GLASS),
+        transverse_gap('gap_door_rear', -0.700, P.SEG_SILL, P.SEG_GLASS),
         # boot lid
-        transverse_gap('gap_boot_front', -1.215, P.SEG_FENDER, P.SEG_ROOF),
-        transverse_gap('gap_boot_rear', -2.055, P.SEG_FENDER, P.SEG_ROOF),
+        transverse_gap('gap_boot_front', -1.520, P.SEG_FENDER, P.SEG_ROOF),
+        transverse_gap('gap_boot_rear', -2.045, P.SEG_FENDER, P.SEG_ROOF),
         # No longitudinal shut lines: a band only two points wide has no
         # reliable outward normal, so the cutter ends up enclosing the car.
         # The shoulder crease already reads as the bonnet and boot side line.
@@ -116,8 +116,8 @@ def build_front(shell, mats):
 
     # --- recesses cut into the nose ---------------------------------------
     cutters = [
-        C.bevel_box('cut_grille', -0.545, 0.545, 0.540, 0.806, 2.080, 2.36, 0.026),
-        C.bevel_box('cut_intake', -0.745, 0.745, 0.215, 0.452, 2.045, 2.36, 0.018),
+        C.bevel_box('cut_grille', -0.470, 0.470, 0.396, 0.556, 2.020, 2.36, 0.022),
+        C.bevel_box('cut_intake', -0.700, 0.700, 0.168, 0.350, 2.000, 2.36, 0.018),
     ]
     for side in (-1, 1):
         # The cutter reaches well past the bodywork. A cutter face that lands
@@ -125,24 +125,24 @@ def build_front(shell, mats):
         # delete the whole shell, so only the BACK face sets the pocket depth.
         x0, x1, y0, y1, zb, _zf = _lamp_box(side)
         lamp = C.bevel_box(f'cut_lamp{side}', x0, x1, y0, y1, zb, 2.44, 0.020)
-        C.rotate_local(lamp, (0, 0, -4.0 * side), (side * 0.57, 0.781, 2.155))
+        C.rotate_local(lamp, (0, 0, -3.0 * side), (side * 0.68, 0.620, 2.09))
         cutters.append(lamp)
     C.boolean_each(shell, cutters)
 
     # --- grille mesh and intercooler --------------------------------------
     slats = []
     for i in range(4):
-        y = 0.578 + i * 0.062
-        slats.append(C.bevel_box(f'slat{i}', -0.512, 0.512, y, y + 0.024, 2.092, 2.148, 0.005))
+        y = 0.414 + i * 0.038
+        slats.append(C.bevel_box(f'slat{i}', -0.440, 0.440, y, y + 0.017, 2.034, 2.082, 0.004))
     grille = C.join(slats, 'grille')
     C.set_material(grille, mats['carbon'])
     made.append(grille)
 
-    cooler = _mesh_panel('intercooler', -0.48, 0.48, 0.560, 0.790, 2.100, 10, 5)
+    cooler = _mesh_panel('intercooler', -0.41, 0.41, 0.412, 0.540, 2.042, 9, 3)
     C.set_material(cooler, mats['chrome'])
     made.append(cooler)
 
-    lower = _mesh_panel('intake_mesh', -0.710, 0.710, 0.232, 0.438, 2.080, 14, 5)
+    lower = _mesh_panel('intake_mesh', -0.665, 0.665, 0.184, 0.336, 2.028, 14, 4)
     C.set_material(lower, mats['carbon'])
     made.append(lower)
 
@@ -178,25 +178,24 @@ def build_front(shell, mats):
         made.append(proj)
         _ = z0
 
-        cover = C.bevel_box(f'lamp_lens{side}', x0 + 0.006, x1 - 0.006,
-                            y0 + 0.004, y1 - 0.004, z1 - 0.030, z1 - 0.014, 0.008)
-        C.set_material(cover, mats['glass'])
-        made.append(cover)
+        # Nothing covers the aperture. A transmissive pane in front of an
+        # emissive lens dims it, and a solid bezel box is simply a lid — both
+        # were tried and both put the headlights out.
 
     # --- splitter and canards ---------------------------------------------
-    splitter = C.bevel_box('splitter', -1.012, 1.012, 0.126, 0.158, 2.03, 2.318, 0.010)
+    splitter = C.bevel_box('splitter', -0.985, 0.985, 0.104, 0.134, 1.98, 2.300, 0.009)
     C.set_material(splitter, mats['carbon'])
     made.append(splitter)
     for side in (-1, 1):
         fin = C.bevel_box(f'splitter_fin{side}', min(side * 0.715, side * 0.745),
                           max(side * 0.715, side * 0.745),
-                          0.152, 0.232, 2.12, 2.295, 0.006)
+                          0.128, 0.200, 2.07, 2.272, 0.006)
         C.set_material(fin, mats['carbon'])
         made.append(fin)
         canard = C.bevel_box(f'canard{side}', min(side * 0.805, side * 1.005),
                              max(side * 0.805, side * 1.005),
-                             0.378, 0.400, 2.11, 2.245, 0.007)
-        C.rotate_local(canard, (-7, 0, 0), (side * 0.91, 0.392, 2.18))
+                             0.300, 0.320, 2.06, 2.212, 0.006)
+        C.rotate_local(canard, (-7, 0, 0), (side * 0.905, 0.310, 2.14))
         C.set_material(canard, mats['carbon'])
         made.append(canard)
 
@@ -206,10 +205,10 @@ def build_front(shell, mats):
 def _lamp_box(side):
     """Headlight cluster box: x/y extents, pocket back wall, and the plane the
     lens sits on. The cutter extends past the last value; see build_front."""
-    inner, outer = 0.285, 0.868
+    inner, outer = 0.420, 0.895
     x0 = min(side * inner, side * outer)
     x1 = max(side * inner, side * outer)
-    return (x0, x1, 0.690, 0.890, 2.095, 2.252)
+    return (x0, x1, 0.544, 0.700, 1.990, 2.196)
 
 
 def _mesh_panel(name, x0, x1, y0, y1, z, cols, rows, bar=0.010):
@@ -234,15 +233,15 @@ def build_rear(shell, mats):
     made = []
 
     # Round quad tail lamps, recessed.
-    centres = [(0.345, 0.835), (0.590, 0.835)]
+    centres = [(0.352, 0.720), (0.620, 0.720)]
     cutters = []
     for side in (-1, 1):
         for k, (cx, cy) in enumerate(centres):
             cutters.append(C.revolve(f'cut_tail{side}{k}', [
                 (-2.32, 0.0008), (-2.175, 0.0008), (-2.175, 0.094), (-2.32, 0.094),
             ], segments=28, offset=(side * cx, cy, 0.0), axis='Z'))
-    cutters.append(C.bevel_box('cut_rear_intake', -0.80, 0.80, 0.185, 0.345,
-                               -2.34, -2.085, 0.018))
+    cutters.append(C.bevel_box('cut_rear_intake', -0.78, 0.78, 0.160, 0.330,
+                               -2.34, -2.060, 0.018))
     C.boolean_each(shell, cutters)
 
     for side in (-1, 1):
@@ -258,13 +257,13 @@ def build_rear(shell, mats):
             C.set_material(lens, mats['taillight'])
             made.append(lens)
 
-    diffuser = C.bevel_box('diffuser', -0.795, 0.795, 0.142, 0.196, -2.30, -1.99, 0.012)
+    diffuser = C.bevel_box('diffuser', -0.775, 0.775, 0.122, 0.176, -2.28, -1.97, 0.011)
     C.set_material(diffuser, mats['carbon'])
     made.append(diffuser)
     fins = []
     for i in range(-3, 4):
         fins.append(C.bevel_box(f'fin{i}', i * 0.185 - 0.013, i * 0.185 + 0.013,
-                                0.190, 0.318, -2.285, -2.02, 0.005))
+                                0.170, 0.296, -2.265, -2.00, 0.005))
     fin_mesh = C.join(fins, 'diffuser_fins')
     C.set_material(fin_mesh, mats['carbon'])
     made.append(fin_mesh)
@@ -272,23 +271,23 @@ def build_rear(shell, mats):
     # Twin exhaust tips, angle-cut.
     for side in (-1, 1):
         tip = C.revolve(f'exhaust{side}', [
-            (-2.255, 0.0008), (-2.300, 0.0008), (-2.300, 0.058), (-2.282, 0.066),
-            (-2.150, 0.066), (-2.150, 0.052), (-2.255, 0.052),
-        ], segments=24, offset=(side * 0.385, 0.268, 0.0), axis='Z')
+            (-2.235, 0.0008), (-2.288, 0.0008), (-2.288, 0.060), (-2.268, 0.068),
+            (-2.130, 0.068), (-2.130, 0.054), (-2.235, 0.054),
+        ], segments=24, offset=(side * 0.550, 0.250, 0.0), axis='Z')
         C.set_material(tip, mats['chrome'])
         made.append(tip)
 
     # Swan-neck wing.
-    blade = C.bevel_box('wing_blade', -0.88, 0.88, 1.282, 1.320, -2.16, -1.80, 0.010)
-    C.rotate_local(blade, (9, 0, 0), (0.0, 1.301, -1.98))
+    blade = C.bevel_box('wing_blade', -0.875, 0.875, 1.252, 1.288, -2.14, -1.78, 0.010)
+    C.rotate_local(blade, (9, 0, 0), (0.0, 1.270, -1.96))
     C.set_material(blade, mats['carbon'])
     made.append(blade)
     for side in (-1, 1):
         for part in (
             C.bevel_box(f'wing_post{side}', min(side * 0.555, side * 0.595), max(side * 0.555, side * 0.595),
-                        1.045, 1.300, -1.98, -1.86, 0.008),
+                        0.990, 1.268, -1.96, -1.84, 0.008),
             C.bevel_box(f'wing_plate{side}', min(side * 0.880, side * 0.906), max(side * 0.880, side * 0.906),
-                        1.205, 1.360, -2.20, -1.78, 0.008),
+                        1.176, 1.330, -2.18, -1.76, 0.008),
         ):
             C.set_material(part, mats['carbon'])
             made.append(part)
@@ -309,54 +308,54 @@ def build_sides(shell, mats):
         cutters.append(C.bevel_box(f'cut_hoodvent{side}',
                                    min(side * 0.185, side * 0.495),
                                    max(side * 0.185, side * 0.495),
-                                   0.890, 1.010, 1.430, 1.790, 0.014))
+                                   0.790, 0.920, 1.300, 1.660, 0.012))
         cutters.append(C.bevel_box(f'cut_gill{side}',
                                    min(side * 0.930, side * 1.060),
                                    max(side * 0.930, side * 1.060),
-                                   0.600, 0.730, 0.880, 1.055, 0.014))
+                                   0.470, 0.610, 0.930, 1.110, 0.013))
     C.boolean_each(shell, cutters)
 
     for side in (-1, 1):
         louvres = []
         for i in range(4):
-            z = 1.455 + i * 0.082
+            z = 1.326 + i * 0.080
             louvres.append(C.bevel_box(f'lv{side}{i}',
                                        min(side * 0.192, side * 0.488),
                                        max(side * 0.192, side * 0.488),
-                                       0.930, 0.952, z, z + 0.046, 0.005))
+                                       0.830, 0.852, z, z + 0.044, 0.005))
         lv = C.join(louvres, f'hood_louvres{side}')
         C.set_material(lv, mats['carbon'])
         made.append(lv)
 
         gills = []
         for i in range(3):
-            y = 0.618 + i * 0.038
+            y = 0.488 + i * 0.038
             gills.append(C.bevel_box(f'gl{side}{i}',
                                      min(side * 0.940, side * 1.000),
                                      max(side * 0.940, side * 1.000),
-                                     y, y + 0.020, 0.895, 1.040, 0.005))
+                                     y, y + 0.020, 0.945, 1.095, 0.005))
         gl = C.join(gills, f'wing_gills{side}')
         C.set_material(gl, mats['carbon'])
         made.append(gl)
 
         skirt = C.bevel_box(f'skirt{side}', min(side * 0.935, side * 0.988),
                             max(side * 0.935, side * 0.988),
-                            0.130, 0.252, -1.28, 1.16, 0.010)
+                            0.118, 0.238, -1.28, 1.16, 0.010)
         C.set_material(skirt, mats['carbon'])
         made.append(skirt)
 
         # Mirror: stalk plus a teardrop-ish shell.
         stalk = C.bevel_box(f'mirror_stalk{side}', min(side * 0.955, side * 1.045), max(side * 0.955, side * 1.045),
-                            0.930, 0.975, 0.700, 0.760, 0.012)
+                            0.836, 0.878, 0.690, 0.752, 0.011)
         C.set_material(stalk, mats['carbon'])
         made.append(stalk)
         shell_m = C.bevel_box(f'mirror{side}', min(side * 1.020, side * 1.145), max(side * 1.020, side * 1.145),
-                              0.955, 1.040, 0.655, 0.835, 0.026)
+                              0.858, 0.938, 0.645, 0.822, 0.024)
         C.set_material(shell_m, mats['paint'])
         made.append(shell_m)
 
         handle = C.bevel_box(f'handle{side}', min(side * 0.955, side * 0.990), max(side * 0.955, side * 0.990),
-                             0.855, 0.895, -0.260, -0.110, 0.010)
+                             0.760, 0.796, -0.300, -0.150, 0.009)
         C.set_material(handle, mats['carbon'])
         made.append(handle)
 
@@ -367,11 +366,11 @@ def build_interior(mats):
     """Enough cabin that the glass has something behind it: floor, buckets,
     dash, wheel and a half cage."""
     made = []
-    floor = C.bevel_box('cabin_floor', -0.78, 0.78, 0.300, 0.340, -1.15, 0.75, 0.01)
+    floor = C.bevel_box('cabin_floor', -0.76, 0.76, 0.276, 0.314, -1.20, 0.80, 0.01)
     C.set_material(floor, mats['interior'])
     made.append(floor)
 
-    dash = C.bevel_box('dash', -0.80, 0.80, 0.780, 0.930, 0.560, 0.830, 0.030)
+    dash = C.bevel_box('dash', -0.78, 0.78, 0.700, 0.842, 0.540, 0.820, 0.028)
     C.set_material(dash, mats['interior'])
     made.append(dash)
 
@@ -384,7 +383,7 @@ def build_interior(mats):
                            0.340, 0.455, -0.520, -0.055, 0.035)
         back = C.bevel_box(f'seat_back{side}', min(side * 0.175, side * 0.590),
                            max(side * 0.175, side * 0.590),
-                           0.440, 0.940, -0.630, -0.500, 0.035)
+                           0.410, 0.880, -0.640, -0.510, 0.033)
         C.rotate_local(back, (-9, 0, 0), (side * 0.38, 0.69, -0.565))
         for s in (base, back):
             C.set_material(s, mats['interior'])
@@ -402,12 +401,12 @@ def build_interior(mats):
     made.append(wheel_rim)
 
     # Half cage behind the seats: reads clearly through the rear screen.
-    bar = C.bevel_box('cage_main', -0.74, 0.74, 0.340, 1.120, -0.700, -0.655, 0.018)
+    bar = C.bevel_box('cage_main', -0.72, 0.72, 0.310, 1.060, -0.710, -0.666, 0.017)
     C.set_material(bar, mats['carbon'])
     made.append(bar)
     for side in (-1, 1):
         diag = C.bevel_box(f'cage_diag{side}', min(side * 0.700, side * 0.742), max(side * 0.700, side * 0.742),
-                           0.340, 1.080, -1.150, -0.690, 0.014)
+                           0.310, 1.020, -1.180, -0.700, 0.013)
         C.set_material(diag, mats['carbon'])
         made.append(diag)
     return made
@@ -427,11 +426,11 @@ def _tilt_wheel(obj):
 def build_markers():
     """Empties the game binds effects to."""
     spec = {
-        'exhaust_L': (-0.385, 0.300, -2.36),
-        'exhaust_R': (0.385, 0.300, -2.36),
-        'headlight_L': (-0.570, 0.781, 2.26),
-        'headlight_R': (0.570, 0.781, 2.26),
-        'underglow': (0.0, 0.090, -0.10),
+        'exhaust_L': (-0.550, 0.250, -2.280),
+        'exhaust_R': (0.550, 0.250, -2.280),
+        'headlight_L': (-0.680, 0.620, 2.150),
+        'headlight_R': (0.680, 0.620, 2.150),
+        'underglow': (0.0, 0.120, 0.0),
     }
     out = []
     for name, (x, y, z) in spec.items():

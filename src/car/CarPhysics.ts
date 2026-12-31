@@ -257,22 +257,28 @@ export class CarPhysics {
     const longDemand = clamp01(Math.abs(aLong) / (eng.brakeDecel * 1.1));
     const ellipse = Math.sqrt(Math.max(0, 1 - longDemand * longDemand * 0.55));
 
+    const surface = gr.surfaceGrip;
     const fyFront =
       tyreForce(slipFront, gr.frontPeakSlip, gr.frontFalloff) *
       gr.frontPeak *
+      surface *
       9.81 *
       this.frontLoad *
       ellipse;
     const fyRear =
       tyreForce(slipRear, gr.rearPeakSlip, gr.rearFalloff) *
       gr.rearPeak *
+      surface *
       9.81 *
       this.rearLoad *
       this.rearGripMul *
       ellipse;
 
     // Accelerations (force / mass already folded in — fy* are in m/s^2 at unit load).
-    const aLatDyn = fyFront * Math.cos(steerAngle) + fyRear - this.yawRate * this.vLong;
+    const aLatDyn =
+      fyFront * Math.cos(steerAngle) + fyRear
+      - this.yawRate * this.vLong
+      - gr.lateralDrag * this.vLat;
     const yawAccelDyn =
       ((fyFront * Math.cos(steerAngle) * ch.frontAxle - fyRear * ch.rearAxle) * ch.mass) / ch.inertia;
 

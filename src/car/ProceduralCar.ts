@@ -40,7 +40,8 @@ export interface CarRig {
 
 const TYRE_RADIUS = 0.34;
 
-export function createCarMaterials(paintColor = 0xb9c4d2, underglowColor = 0x2ff3ff): CarMaterials {
+// Spec palette: platinum silver body, cyan underglow, deep blue accent.
+export function createCarMaterials(paintColor = 0xd3d3d3, underglowColor = 0x00a8ff): CarMaterials {
   const flake = makeFlakeNormal(256);
 
   return {
@@ -55,7 +56,7 @@ export function createCarMaterials(paintColor = 0xb9c4d2, underglowColor = 0x2ff
       envMapIntensity: 2.0,
     }),
     accent: new THREE.MeshPhysicalMaterial({
-      color: 0x1b4bd8,
+      color: 0x0055ff,
       metalness: 0.55,
       roughness: 0.3,
       clearcoat: 1,

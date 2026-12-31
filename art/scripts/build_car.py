@@ -58,16 +58,19 @@ def build_materials():
     particular has to stay recolourable.
     """
     mats = {}
-    mats['paint'] = principled('paint', (0.62, 0.66, 0.72), metallic=0.35, roughness=0.22)
+    # PLATINUM SILVER #D3D3D3, linearised.
+    mats['paint'] = principled('paint', (0.639, 0.639, 0.639), metallic=0.38, roughness=0.20)
     bsdf = mats['paint'].node_tree.nodes['Principled BSDF']
     if 'Coat Weight' in bsdf.inputs:
         bsdf.inputs['Coat Weight'].default_value = 1.0
         bsdf.inputs['Coat Roughness'].default_value = 0.04
 
-    mats['glass'] = principled('glass', (0.02, 0.03, 0.05), metallic=0.0, roughness=0.05)
+    # Tinted, not black: a near-zero base colour with transmission renders as
+    # a solid dark canopy once it is in the engine.
+    mats['glass'] = principled('glass', (0.13, 0.16, 0.21), metallic=0.0, roughness=0.06)
     gb = mats['glass'].node_tree.nodes['Principled BSDF']
     if 'Transmission Weight' in gb.inputs:
-        gb.inputs['Transmission Weight'].default_value = 0.72
+        gb.inputs['Transmission Weight'].default_value = 0.42
     if 'IOR' in gb.inputs:
         gb.inputs['IOR'].default_value = 1.45
     mats['glass'].blend_method = 'BLEND' if hasattr(mats['glass'], 'blend_method') else None
@@ -77,10 +80,10 @@ def build_materials():
     mats['rim'] = principled('rim', (0.52, 0.55, 0.60), metallic=0.85, roughness=0.26)
     mats['interior'] = principled('interior', (0.018, 0.02, 0.026), metallic=0.0, roughness=0.8)
 
-    head = principled('headlight', (0.85, 0.92, 1.0), metallic=0.0, roughness=0.06)
+    head = principled('headlight', (0.92, 0.96, 1.0), metallic=0.0, roughness=0.05)
     hb = head.node_tree.nodes['Principled BSDF']
     hb.inputs['Emission Color'].default_value = (0.78, 0.88, 1.0, 1.0)
-    hb.inputs['Emission Strength'].default_value = 6.0
+    hb.inputs['Emission Strength'].default_value = 14.0
     mats['headlight'] = head
 
     tail = principled('taillight', (0.30, 0.02, 0.04), metallic=0.0, roughness=0.18)
@@ -104,9 +107,12 @@ def assign(obj, materials, names):
 # body shell
 # ---------------------------------------------------------------------------
 
-WINDSCREEN_Z = (0.28, 0.93)
-BACKLIGHT_Z = (-1.26, -0.66)
-SIDEGLASS_Z = (-1.00, 0.34)
+# Read off the measured roofline: the roof is flat between -0.70 and -0.15,
+# the screen rakes forward to the cowl at 0.90, and the backlight drops to the
+# boot shut line at -1.50.
+WINDSCREEN_Z = (-0.15, 0.92)
+BACKLIGHT_Z = (-1.50, -0.70)
+SIDEGLASS_Z = (-1.34, 0.46)
 
 
 def body_material(seg, z, y):

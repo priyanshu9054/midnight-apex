@@ -157,10 +157,11 @@ export function makeAsphaltMaterial(totalLength: number, roadWidth: number, dash
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#41454d';
+  // WET ASPHALT #1A1C22, lifted a little so lane markings still read.
+  ctx.fillStyle = '#2a2d35';
   ctx.fillRect(0, 0, size, size);
   for (let i = 0; i < 26000; i++) {
-    const v = 42 + Math.random() * 34;
+    const v = 30 + Math.random() * 30;
     ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
     ctx.fillRect(Math.random() * size, Math.random() * size, 1.6, 1.6);
   }

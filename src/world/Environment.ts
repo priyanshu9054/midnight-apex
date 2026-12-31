@@ -27,7 +27,10 @@ export function buildNightEnvironment(
   scene.environment = envMap;
   scene.environmentIntensity = 1.6;
   scene.background = new THREE.Color(0x05070f);
-  scene.fog = new THREE.FogExp2(0x0a0e1c, 0.0022);
+  // The spec asks for fog_density 0.04; taken literally as FogExp2 that is
+  // opaque at 50 m. This is the same haze read at a scale that still lets you
+  // see the next corner, which the brief ranks above everything but handling.
+  scene.fog = new THREE.FogExp2(0x0b1420, 0.0036);
 
   // Sky dome, so the horizon is not a flat clear colour.
   const skyGeo = new THREE.SphereGeometry(2200, 32, 20);
@@ -42,16 +45,17 @@ export function buildNightEnvironment(
   sky.frustumCulled = false;
   scene.add(sky);
 
-  const ambient = new THREE.HemisphereLight(0x3a5ba8, 0x191c24, 1.25);
+  const ambient = new THREE.HemisphereLight(0x1d5f8c, 0x14171d, 1.15);
   scene.add(ambient);
 
   // One soft directional light stands in for city spill. No shadow map on it:
   // on the night track it would be almost invisible and costs a full pass.
-  const key = new THREE.DirectionalLight(0x7f94ff, 0.8);
+  // Key #00A8FF, rim #FF8C00: the two colours the whole district is lit by.
+  const key = new THREE.DirectionalLight(0x00a8ff, 0.95);
   key.position.set(-120, 180, 90);
   scene.add(key);
 
-  const rim = new THREE.DirectionalLight(0xff4fa6, 0.22);
+  const rim = new THREE.DirectionalLight(0xff8c00, 0.38);
   rim.position.set(140, 60, -120);
   scene.add(rim);
 
@@ -79,9 +83,9 @@ function makeSkyTexture(): THREE.CanvasTexture {
   const grad = ctx.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0.0, '#04060f');
   grad.addColorStop(0.42, '#0a1130');
-  grad.addColorStop(0.56, '#1d2a5e');
-  grad.addColorStop(0.64, '#5b3a7a');
-  grad.addColorStop(0.7, '#2a1430');
+  grad.addColorStop(0.56, '#113a5e');
+  grad.addColorStop(0.64, '#1d6a8e');
+  grad.addColorStop(0.7, '#3a2a18');
   grad.addColorStop(1.0, '#05060b');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
@@ -98,11 +102,11 @@ function makeSkyTexture(): THREE.CanvasTexture {
   // Warm and cool pools of light along the horizon: this is what the car
   // paint and the wet road actually reflect.
   const pools: [number, string, number][] = [
-    [0.08, 'rgba(255,90,170,0.5)', 150],
-    [0.26, 'rgba(60,220,255,0.45)', 190],
-    [0.47, 'rgba(255,150,60,0.4)', 130],
-    [0.63, 'rgba(90,120,255,0.42)', 210],
-    [0.81, 'rgba(255,70,140,0.38)', 160],
+    [0.08, 'rgba(0,168,255,0.52)', 170],
+    [0.26, 'rgba(255,140,0,0.42)', 150],
+    [0.47, 'rgba(0,168,255,0.46)', 200],
+    [0.63, 'rgba(255,140,0,0.38)', 140],
+    [0.81, 'rgba(0,85,255,0.40)', 190],
   ];
   for (const [u, colour, radius] of pools) {
     const g = ctx.createRadialGradient(u * w, h * 0.62, 0, u * w, h * 0.62, radius);

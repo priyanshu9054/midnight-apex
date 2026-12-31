@@ -20,16 +20,16 @@ export const tuning = {
   },
 
   chassis: {
-    mass: 1340,
+    mass: 1560,
     /** Yaw inertia. Lower = the car rotates more eagerly. */
-    inertia: 1750,
+    inertia: 2050,
     /** Distance from centre of mass to each axle. */
-    frontAxle: 1.32,
-    rearAxle: 1.42,
-    trackWidth: 1.80,
+    frontAxle: 1.33,
+    rearAxle: 1.33,
+    trackWidth: 1.57,
     /** Collision capsule half-extents used against the barriers. */
-    halfLength: 2.18,
-    halfWidth: 0.95,
+    halfLength: 2.30,
+    halfWidth: 0.89,
     rideHeight: 0.0,
     /** Centre of mass height, drives weight transfer. */
     comHeight: 0.46,
@@ -39,8 +39,8 @@ export const tuning = {
     /** Peak longitudinal acceleration at a standstill, m/s^2. */
     accelForce: 8.62,
     /** Asymptotic top speed with the throttle pinned. */
-    maxSpeed: KMH(271),
-    nitroMaxSpeed: KMH(320),
+    maxSpeed: KMH(292),
+    nitroMaxSpeed: KMH(344),
     /** Extra acceleration multiplier while nitro is held. */
     nitroAccelMul: 1.55,
     /** Shape of the power falloff: accel = accelForce * (1 - (v/vmax)^p). */
@@ -87,9 +87,22 @@ export const tuning = {
   },
 
   grip: {
-    /** Peak lateral force per axle as a multiple of its static load (g). */
+    /** Peak lateral force per axle as a multiple of its static load (g), dry. */
     frontPeak: 1.62,
     rearPeak: 1.58,
+    /**
+     * Surface multiplier on both peaks. The art direction calls for a
+     * post-rain road at 0.68 of dry grip; that is what this is, kept separate
+     * so a dry or damp variant is one number rather than a re-tune.
+     */
+    surfaceGrip: 0.68,
+    /**
+     * Drag on sideways velocity, 1/s. A car travelling broadside has enormous
+     * drag, and without this a big slide has nothing bleeding it off: the
+     * lateral velocity just climbs until it hits the safety clamp and the car
+     * never recovers from a spin.
+     */
+    lateralDrag: 0.85,
     /** Slip angle at which an axle reaches peak grip. */
     frontPeakSlip: DEG(8.5),
     rearPeakSlip: DEG(10.0),

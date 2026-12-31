@@ -51,7 +51,7 @@ function runSkidpad(steerInput: number) {
   car.setSpawn(0, 0, 0);
   const warm: DriverInput = { steer: 0, throttle: 1, brake: 0, handbrake: false, nitro: false };
   while (car.speedKmh < 80) car.step(DT, warm, null);
-  const turn: DriverInput = { steer: steerInput, throttle: 0.42, brake: 0, handbrake: false, nitro: false };
+  const turn: DriverInput = { steer: steerInput, throttle: 0.30, brake: 0, handbrake: false, nitro: false };
   for (let i = 0; i < live.sim.hz * 6; i++) car.step(DT, turn, null);
   const radius = Math.abs(car.yawRate) > 1e-3 ? car.speed / Math.abs(car.yawRate) : Infinity;
   // Steady-state lateral acceleration is v * yawRate, not d(vLat)/dt, which is ~0 once settled.
@@ -62,7 +62,7 @@ function runSkidpad(steerInput: number) {
 const base = runStraightLine(false);
 const boost = runStraightLine(true);
 const brake = runBraking();
-const pad = runSkidpad(1);
+const pad = runSkidpad(0.5);
 
 const fmt = (v: number | undefined, unit = 's') => (v === undefined ? '  never' : `${v.toFixed(2)}${unit}`);
 

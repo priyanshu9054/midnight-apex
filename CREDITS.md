@@ -39,10 +39,16 @@ If CC0 assets are added later they will be listed here with their source.
 
 ## Reference material
 
-Photographs supplied by the project owner for design reference are kept in
-`/references` and are **git-ignored**. They are third-party images of a real
-production car, used only to inform the proportions and mood of an original
-design. They are never shipped, redistributed or reproduced.
+Reference material supplied by the project owner is kept in `/references` and
+is **git-ignored**, along with the archive it arrived in. That includes a
+third-party 3D-printable body shell, which was imported into Blender purely so
+`art/scripts/measure_ref.py` could measure its cross-sections. Only the
+resulting numbers are in this repository; the mesh itself is never copied,
+exported or redistributed, and no part of it appears in `car.glb`.
+
+The photographs there are third-party images of a real production car, used only
+to inform the proportions and mood of an original design. They are never
+shipped, redistributed or reproduced.
 
 The hero car follows the late-1990s Japanese GT coupe archetype. It is not a
 replica: no badge, model name, grille signature or livery from any real
