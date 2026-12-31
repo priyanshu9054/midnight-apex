@@ -1,0 +1,22 @@
+{
+  "name": "midnight-apex",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Night city street racing game in three.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "sim": "esbuild tools/sim-accel.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/sim.mjs --log-level=error && node node_modules/.cache/sim.mjs"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.7"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  }
+}
