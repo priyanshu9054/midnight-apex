@@ -1,25 +1,68 @@
 # Art sources
 
-This directory holds the rebuildable sources for any non-procedural asset:
+Rebuildable sources for everything that is not generated at runtime.
 
-- `art/*.blend` — Blender source files
-- `art/scripts/*.py` — the Blender scripts that build, clean and export them
+```
+art/
+  car.blend          Blender source, written by the build script
+  preview/           turntable renders used while modelling (git-ignored)
+  scripts/
+    build_car.py     entry point: builds, previews, unwraps and exports
+    body_profile.py  the car's shape, as a table of control cross-sections
+    car_details.py   lamps, grilles, vents, aero, panel gaps, interior
+    car_wheel.py     one wheel, reused four times
+    carlib.py        profile maths, lofting, booleans, Blender plumbing
+```
 
-Nothing here is loaded by the game at runtime. Exports go to `public/models/`.
+## Rebuilding the car
 
-## Status
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background \
+    --python art/scripts/build_car.py                      # build + export
+/Applications/Blender.app/Contents/MacOS/Blender --background \
+    --python art/scripts/build_car.py -- --preview --views=side,front34
+```
 
-Empty. The asset pipeline described in the project brief (Tripo for the hero
-car and props, Blender for the city and all cleanup) has **not** been run —
-no Tripo integration is available in this environment. See PLAN.md.
+Useful flags after `--`: `--preview`, `--clay` (matte override), `--ortho`
+(flat views orthographic), `--views=a,b`, `--no-export`.
+`PREVIEW_TAG` and `PREVIEW_SAMPLES` are read from the environment.
 
-Until it runs, the game builds its car in code: see
-`src/car/ProceduralCar.ts`.
+The script writes `art/car.blend` and `public/models/car.glb`, and refuses to
+export if any required node is missing.
+
+## The design
+
+An original late-1990s Japanese widebody GT coupe: long flat bonnet, boxy
+upright glasshouse with a steep rear screen and short notchback deck, slab
+sides with a hard shoulder crease, arch flares outboard of the slab at the
+axles only, quad round tail lamps and a swan-neck wing.
+
+Proportions are drawn from that archetype — the reference photographs the
+owner supplied are of a real production car, so they informed the stance and
+nothing else. No badge, grille signature, livery or model name is reproduced,
+nothing is a replica, and the photographs are git-ignored and never shipped.
+
+## Pipeline notes
+
+Tripo was unreachable in this environment, so the car is modelled entirely in
+Blender by script rather than generated from images. Four things cost real
+time to discover and are worth knowing before editing:
+
+1. **Cutter normals matter.** `new_object()` recalculates them. An inside-out
+   cutter makes a boolean DIFFERENCE silently remove nothing.
+2. **One boolean per cutter.** `boolean_each()` exists because the EXACT
+   solver mishandles an operand built from several disjoint shells: it applies
+   without error and deletes the entire target.
+3. **Cutters must clear the surface.** Only the back face sets the pocket
+   depth; a cutter face landing near the skin makes the solver degenerate.
+4. **Material indices are assigned after the slots exist.** Writing them
+   through bmesh first clamps them all to zero.
 
 ## Contract the exported car must satisfy
 
 `public/models/car.glb`, real scale in metres, +Z forward, origin on the
-ground between the wheels.
+ground between the wheels. Axle positions and track come from
+`src/config/tuning.ts`.
 
 | Node | Requirement |
 | --- | --- |
@@ -29,9 +72,10 @@ ground between the wheels.
 | `headlight_L` `headlight_R` | empties at the headlight centres |
 | `underglow` | empty under the floorpan |
 
-Materials must be named `paint`, `glass`, `rubber`, `rim`, `carbon`,
-`headlight`, `taillight`, `interior`. `paint` is recoloured by the garage, so
-it must not have lighting baked into its base colour.
+Materials: `paint`, `glass`, `rubber`, `rim`, `carbon`, `headlight`,
+`taillight`, `interior`, `chrome`, `caliper`. `paint` is recoloured by the
+garage, so it carries no baked lighting.
 
-The loader (`src/car/CarVisual.ts`) verifies the wheel nodes and falls back to
-the procedural car with a console warning if any are missing.
+The loader (`src/car/CarVisual.ts`) checks the glTF magic number, verifies the
+wheel nodes and falls back to the procedural car with a warning if anything is
+missing — a 404 for `car.glb` is a normal, supported state.

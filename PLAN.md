@@ -3,10 +3,10 @@
 Priority order, as briefed: **driving feel > stable FPS > night city look >
 amount of content.**
 
-## Blocked: the Tripo / Blender asset pipeline
+## Asset pipeline: Blender only
 
 The addendum requires confirming the Blender and Tripo tools before any asset
-work, and stopping if either fails. Checked:
+work, and stopping if either fails. Checked on 2026-12-31:
 
 | Tool | Result |
 | --- | --- |
@@ -18,13 +18,15 @@ and the complex props. Nothing has been silently substituted: the game ships a
 procedural car that is clearly labelled as such in the HUD (`procedural car`)
 and in `art/README.md`.
 
-To unblock, one of:
+**Decision (2026-12-31): option 3 — Blender only.** The hero car is modelled
+from scratch by script in Blender rather than generated from images. If Tripo
+becomes available later it can replace the modelling step; nothing downstream
+would change, because the GLB contract in `art/README.md` stays the same.
 
-1. Connect a Tripo MCP server, or
-2. Provide a `TRIPO_API_KEY` in the environment (never committed) so the
-   pipeline can call the REST API directly, or
-3. Decide to ship the procedural car and have Blender do the retopology,
-   bevelling, material split and lightmap baking on top of it.
+What that decision cost, honestly: no high-poly-to-low-poly normal/AO bake was
+done. The detail on the car is real geometry rather than baked maps, which is
+why LOD0 is 151k triangles instead of the 80–120k the budget asks for. LOD1
+and LOD2 have not been generated yet.
 
 Reference photographs supplied with the brief are saved in `/references`
 (git-ignored). They are a real production car with real brand marks, so they
@@ -47,14 +49,24 @@ design, never as something to reproduce.
 - [x] Grey test track: long straight, sweeper, decreasing radius, chicane, hairpin
 - [x] Procedural widebody coupe (fallback, pending Tripo)
 - [x] Keyboard and gamepad
-- [ ] **Hero car from Tripo + Blender — blocked**
-- [ ] **Showcase scene at final asset quality — blocked on the hero car**
+- [x] Hero car modelled in Blender and exported to `public/models/car.glb`
+- [x] Loaded and verified in-game (scale, forward direction, wheel pivots)
 
-### Milestone 2 — the city
-One 150 m street section to final quality first, stop for approval, then the
-rest of the district to that standard: neon boulevard, downtown corners,
-tunnel, elevated highway, waterfront. Wet asphalt with real reflections,
-lightmapped static neon, windows with fake interior depth.
+### Milestone 2 — the city (in progress)
+
+Built so far — one Los Angeles-style district, closed into a 1.51 km block:
+
+- [x] 560 m neon boulevard: lit shopfronts, projecting neon signs, palms,
+      kerbside street meet with underglow
+- [x] industrial back strip under a freeway overpass
+- [x] kerbs, pavements, parked cars, distant skyline
+- [x] windows with recessed frames, varied tints and occasional silhouettes
+- [x] wet asphalt with puddle decals and neon spill
+- [x] ~100 draw calls at 60 FPS, 1920x1080
+
+Still to do: real screen-space reflections on the wet road, lightmapped static
+neon, a tunnel and a waterfront section, and breaking up the continuous
+shopfront band so individual units read.
 
 ### Milestone 3 — gameplay
 Circuit, Sprint and Drift Trial. AI on a racing line with braking points and
@@ -80,3 +92,13 @@ instancing, chunk culling, under 200 draw calls on Medium.
 - **Draw-call counting disables `renderer.info.autoReset`**, because each
   composer pass otherwise resets the counters and the readout only reports the
   last pass.
+- **The city has no real lights at all.** Street lamps, windows, signs and
+  shop interiors are emissive geometry plus additive pools on the tarmac. The
+  only real lights in the scene are the two headlights, one weak underglow
+  point light, and a hemisphere plus two directionals standing in for sky and
+  city bounce.
+- **Everything static is merged or instanced per material**, which is why a
+  whole district of buildings, signs, palms and parked cars costs about 100
+  draw calls rather than thousands.
+- **The test track is kept** as the controlled environment for measuring
+  handling (`?scene=track`); `tools/smoke.mjs` asserts against it.

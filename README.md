@@ -5,9 +5,10 @@ underglow, nitro and drifting — built with Vite, TypeScript and three.js.
 
 All cars, names and logos are original. No real brands, no film references.
 
-> **Status: Milestone 1 (driving model + test track).**
-> The city, events, AI, audio and effects are not built yet. See
-> [PLAN.md](PLAN.md) for the full plan and what is blocked.
+> **Status: Milestone 1 complete, Milestone 2 in progress.**
+> The hero car is modelled in Blender and one night street district is built.
+> Events, AI, traffic, audio and effects are not built yet. See
+> [PLAN.md](PLAN.md).
 
 ## Run it
 
@@ -24,7 +25,9 @@ npm run sim          # headless check of acceleration, braking and cornering
 node tools/smoke.mjs # drives the game in real Chrome, screenshots to shots/
 ```
 
-Add `?quality=low|medium|high` to the URL to pick a preset (default `high`).
+URL options: `?quality=low|medium|high` (default `high`) and
+`?scene=street|track` (default `street`). The test track is the controlled
+environment used to measure handling; the street is the game.
 
 ## Controls
 
@@ -56,7 +59,11 @@ src/
     geometry/          loft, wheel and procedural texture helpers
   camera/ChaseCamera.ts  lagged chase rig + hood camera
   world/
-    TestTrack.ts       the Milestone 1 proving ground
+    Street.ts          the night LA district: boulevard, back strip, overpass
+    buildings.ts       procedural city blocks, merged per material
+    cityTextures.ts    facade, shopfront and neon atlases drawn to canvas
+    roadkit.ts         centrelines, ribbons, kerbs, wet asphalt
+    TestTrack.ts       the handling proving ground
     SegmentField.ts    barrier collision on a uniform grid
     Environment.ts     night sky, fog and image-based lighting
   ui/
@@ -66,7 +73,8 @@ tools/
   sim-accel.ts         headless physics measurements
   cdp.mjs / smoke.mjs  dependency-free Chrome driver and smoke test
 art/                   Blender sources and scripts (see art/README.md)
-public/models/         car.glb goes here when the asset pipeline runs
+public/models/car.glb  the hero car, built by art/scripts/build_car.py
+public/draco/          three.js Draco decoder, for the compressed model
 ```
 
 ### Driving model
@@ -92,9 +100,21 @@ are the two headlights and a weak underglow point light; every street lamp is
 emissive geometry plus a fake light pool on the tarmac, and all of them are
 merged into single meshes.
 
+### The district
+
+One Los Angeles-style street, closed into a raceable block: a 560 m neon
+boulevard with lit shopfronts, projecting signs, palms and a kerbside street
+meet; two cross streets; and an industrial back strip running under a freeway
+overpass. A 1.51 km lap.
+
+Every building, sign, palm and parked car is generated at load time from
+canvas textures and merged or instanced geometry, so the whole district draws
+in about 100 calls.
+
 ## Assets
 
-The game runs with no downloaded assets: all geometry and textures are
-generated in code. If `public/models/car.glb` exists it is loaded instead, and
-it must expose nodes named `body`, `wheel_FL`, `wheel_FR`, `wheel_RL` and
-`wheel_RR`. See [CREDITS.md](CREDITS.md).
+No downloaded assets. The city and all textures are generated in code; the
+hero car is modelled in Blender by script and exported to
+`public/models/car.glb` (Draco-compressed, 0.47 MB). Delete that file and the
+game falls back to a car built in code. See [art/README.md](art/README.md) for
+the model contract and [CREDITS.md](CREDITS.md) for licences.

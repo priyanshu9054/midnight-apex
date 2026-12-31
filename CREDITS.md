@@ -19,21 +19,32 @@ Rajdhani, served from Google Fonts, SIL Open Font License 1.1.
 
 ## Art assets
 
-**None are shipped.** Every mesh and texture in the game is generated
-procedurally at runtime:
+The only shipped asset is `public/models/car.glb`, modelled from scratch in
+Blender by `art/scripts/build_car.py` — original work, no scanned, purchased
+or downloaded geometry. `public/draco/` holds three.js's own Draco decoder
+(MIT, from the `three` package) so the compressed model can be read.
+
+Everything else is generated procedurally at runtime:
 
 - car bodywork — lofted superelliptical sections (`src/car/geometry/loft.ts`)
 - wheels — lathed tyre, built rim, disc and caliper (`src/car/geometry/wheel.ts`)
 - metallic flake, asphalt noise and glow sprites — canvas / `DataTexture`
   (`src/car/geometry/textures.ts`)
 - night sky — canvas equirectangular gradient (`src/world/Environment.ts`)
+- building facades, shopfronts and neon signs — canvas atlases
+  (`src/world/cityTextures.ts`); every business name on them is invented
+- wet asphalt, kerbs, palms, parked cars — `src/world/Street.ts`
 
 If CC0 assets are added later they will be listed here with their source.
 
 ## Reference material
 
 Photographs supplied by the project owner for design reference are kept in
-`/references` and are **git-ignored**. They are third-party images used only to
-inform the proportions and mood of an original design, and are never shipped,
-redistributed or reproduced. All in-game cars, names, liveries and logos are
-original work.
+`/references` and are **git-ignored**. They are third-party images of a real
+production car, used only to inform the proportions and mood of an original
+design. They are never shipped, redistributed or reproduced.
+
+The hero car follows the late-1990s Japanese GT coupe archetype. It is not a
+replica: no badge, model name, grille signature or livery from any real
+vehicle is reproduced. All cars, business names, signs and logos in the game
+are original work.

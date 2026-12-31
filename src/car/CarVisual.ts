@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { buildProceduralCar, createCarMaterials, type CarRig } from './ProceduralCar';
 import type { CarSnapshot } from './CarPhysics';
 import { live } from '../config/tuning';
 import { clamp, damp, lerp } from '../util/math';
 
 const GLB_PATH = 'models/car.glb';
+/** three.js ships this decoder; it is copied into public/ by the build. */
+const DRACO_PATH = 'draco/';
 
 export interface CarVisualOptions {
   paintColor?: number;
@@ -30,6 +33,8 @@ export class CarVisual {
   private flames: THREE.Mesh[] = [];
   private brakeMix = 0;
   private glowPulse = 0;
+  /** Resting height of the wheel nodes, read from the model that was loaded. */
+  private wheelCentreY = 0.34;
 
   async load(options: CarVisualOptions = {}): Promise<this> {
     const materials = createCarMaterials(options.paintColor, options.underglowColor);
@@ -45,6 +50,7 @@ export class CarVisual {
       this.rig.wheels.wheel_RR,
     ];
     this.steerTargets = [this.rig.wheels.wheel_FL, this.rig.wheels.wheel_FR];
+    this.wheelCentreY = this.rig.wheels.wheel_FL.position.y || 0.34;
 
     if (options.headlights !== false) this.addHeadlights();
     this.addExhaustFlames();
@@ -84,7 +90,7 @@ export class CarVisual {
       const side = i % 2 === 0 ? -1 : 1;
       const travel = (isFront ? -s.pitch : s.pitch) * 1.4 + side * s.roll * 1.1;
       const limit = live.body.wheelTravel;
-      w.position.y = 0.34 + clamp(travel * 0.35, -limit, limit);
+      w.position.y = this.wheelCentreY + clamp(travel * 0.35, -limit, limit);
       w.rotation.set(0, 0, 0);
       if (isFront) w.rotateY(s.steerAngle);
       w.rotateX(s.wheelSpin);
@@ -179,12 +185,19 @@ async function tryLoadGlb(materials: ReturnType<typeof createCarMaterials>): Pro
   if (buffer.byteLength < 12) return null;
   if (new DataView(buffer).getUint32(0, true) !== 0x46546c67) return null; // 'glTF'
 
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath(DRACO_PATH);
+  loader.setDRACOLoader(draco);
+
   let gltf;
   try {
-    gltf = await new GLTFLoader().parseAsync(buffer, '');
+    gltf = await loader.parseAsync(buffer, '');
   } catch (err) {
     console.warn('[car] car.glb failed to parse, using the procedural car instead.', err);
     return null;
+  } finally {
+    draco.dispose();
   }
   const root = gltf.scene;
   root.name = 'car_root';

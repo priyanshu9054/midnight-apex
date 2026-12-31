@@ -16,8 +16,10 @@ async function boot() {
   const game = new Game(container);
   window.__game = game;
 
-  const preset = (new URLSearchParams(location.search).get('quality') ?? 'high') as QualityPreset;
+  const params = new URLSearchParams(location.search);
+  const preset = (params.get('quality') ?? 'high') as QualityPreset;
   game.setQuality(preset);
+  if (params.get('scene') === 'track') game.scene_name = 'track';
 
   await game.init((msg) => {
     status.textContent = `${msg}…`;

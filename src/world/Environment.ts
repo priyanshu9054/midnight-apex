@@ -27,7 +27,7 @@ export function buildNightEnvironment(
   scene.environment = envMap;
   scene.environmentIntensity = 1.6;
   scene.background = new THREE.Color(0x05070f);
-  scene.fog = new THREE.FogExp2(0x070a16, 0.0042);
+  scene.fog = new THREE.FogExp2(0x0a0e1c, 0.0022);
 
   // Sky dome, so the horizon is not a flat clear colour.
   const skyGeo = new THREE.SphereGeometry(2200, 32, 20);
@@ -42,7 +42,7 @@ export function buildNightEnvironment(
   sky.frustumCulled = false;
   scene.add(sky);
 
-  const ambient = new THREE.HemisphereLight(0x2c4a8c, 0x0d0f18, 0.9);
+  const ambient = new THREE.HemisphereLight(0x3a5ba8, 0x191c24, 1.25);
   scene.add(ambient);
 
   // One soft directional light stands in for city spill. No shadow map on it:

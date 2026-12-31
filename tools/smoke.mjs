@@ -14,7 +14,9 @@
 import { mkdirSync } from 'node:fs';
 import { CdpSession, KEYS, launchChrome, sleep } from './cdp.mjs';
 
-const BASE = process.argv[2] ?? 'http://127.0.0.1:5173/';
+// Handling is measured on the test track: a controlled, barriered oval is
+// the right place to assert acceleration and collision, not the open city.
+const BASE = process.argv[2] ?? 'http://127.0.0.1:5173/?scene=track';
 const OUT = process.argv[3] ?? 'shots';
 mkdirSync(OUT, { recursive: true });
 

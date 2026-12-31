@@ -4,7 +4,8 @@ import { Input } from './Input';
 import { CarPhysics, type CarSnapshot } from '../car/CarPhysics';
 import { CarVisual } from '../car/CarVisual';
 import { ChaseCamera } from '../camera/ChaseCamera';
-import { buildTestTrack, type TrackBuild } from '../world/TestTrack';
+import { buildTestTrack } from '../world/TestTrack';
+import { buildStreetDistrict } from '../world/Street';
 import { buildNightEnvironment, type NightEnvironment } from '../world/Environment';
 import { HUD } from '../ui/HUD';
 import { TuningPanel } from '../ui/TuningPanel';
@@ -32,7 +33,15 @@ export class Game {
   readonly hud = new HUD();
   readonly tuner: TuningPanel;
 
-  private track!: TrackBuild;
+  /** Both scenes expose the same shape, so the game does not care which. */
+  private track!: {
+    group: THREE.Group;
+    collision: import('../world/SegmentField').SegmentField;
+    spawn: { x: number; z: number; yaw: number };
+    length: number;
+    stats: { barrierSegments: number };
+  };
+  scene_name: 'street' | 'track' = 'street';
   private env!: NightEnvironment;
   /** Set once init() has finished. The smoke test waits on this. */
   ready = false;
@@ -66,8 +75,8 @@ export class Game {
   }
 
   async init(onProgress?: (msg: string) => void): Promise<void> {
-    onProgress?.('Laying tarmac');
-    this.track = buildTestTrack();
+    onProgress?.(this.scene_name === 'street' ? 'Lighting the boulevard' : 'Laying tarmac');
+    this.track = this.scene_name === 'street' ? buildStreetDistrict() : buildTestTrack();
     this.core.scene.add(this.track.group);
 
     onProgress?.('Lighting the sky');
@@ -228,6 +237,7 @@ export class Game {
       textures: info.memory.textures,
       trackLength: this.track?.length ?? 0,
       barrierSegments: this.track?.stats.barrierSegments ?? 0,
+      scene: this.scene_name,
       carSource: this.car.source,
     };
   }
