@@ -10,6 +10,8 @@ export interface ChartFacts {
 
 type Spot = { x: number; z: number; y?: number };
 const ROAD = '#e3ebf3', CASING = '#060914', SHORT = '#31b8ff';
+/** The way to go, on both maps. */
+export const GO = '#3df08c';
 /** Roads this high up pass over the others. */
 const UP = 3;
 
@@ -26,6 +28,9 @@ export function pathOf(spots: readonly Spot[], closed: boolean): Path2D {
   return path;
 }
 
+/** How long a road is. */
+export const metresOf = (spots: readonly Spot[]): number => spots.reduce((sum, p, i) => i ? sum + Math.hypot(p.x - spots[i - 1].x, p.z - spots[i - 1].z) : 0, 0);
+
 /** The whole track from above, over the race. North is up, as on the small map at the start of most laps. */
 export class Chart {
   readonly root = document.createElement('div');
@@ -38,13 +43,19 @@ export class Chart {
   private midX = 0;
   private midZ = 0;
   private up = false;
+  /** Which side of its dot each name was last written on, so that names stay put while the cars move. */
+  private readonly sides = new Map<string, number>();
   get open() { return this.up; }
 
   constructor() {
     this.root.id = 'hud-chart';
     this.root.hidden = true;
-    this.root.innerHTML = `<header><h3></h3><p></p></header><canvas aria-label="Map of the whole track"></canvas>
-      <footer><span class="you">You</span><span class="rival">Rivals</span><span class="start">Start</span><span class="short">Shortcut</span><span class="held">Paused</span><span><kbd>Tab</kbd> Close map</span></footer>`;
+    this.root.innerHTML = `<header><h3></h3><p class="facts"></p><p class="go"></p></header><button class="close" type="button" tabindex="-1" aria-label="Close the map"><kbd>Tab</kbd> <span>Close</span> ✕</button>
+      <canvas aria-label="Map of the whole track"></canvas>
+      <footer><span class="you">You</span><span class="rival">Rivals</span><span class="ahead">Go this way</span><span class="gate">Checkpoint</span><span class="start">Start</span><span class="short">Shortcut</span><span class="held">Paused</span></footer>`;
+    const close = this.root.querySelector('button')!;
+    close.addEventListener('pointerdown', e => e.preventDefault());
+    close.addEventListener('click', () => this.toggle(false));
     this.canvas = this.root.querySelector('canvas')!;
     this.ctx = this.canvas.getContext('2d')!;
   }
@@ -66,15 +77,10 @@ export class Chart {
     const c = this.ctx, unit = Math.min(w, h) / 620;
     c.clearRect(0, 0, w, h);
     c.drawImage(this.still, 0, 0);
-    if (race.mode !== 'roam') for (const car of race.racers) {
-      if (car.player) continue;
-      c.beginPath();
-      c.arc(this.x(car), this.y(car), 5.5 * unit, 0, Math.PI * 2);
-      c.fillStyle = '#ff4f43'; c.strokeStyle = '#18090c'; c.lineWidth = 2 * unit;
-      c.fill(); c.stroke();
-    }
-    const me = race.racers.find(r => r.player);
+    const mine = race.racers.findIndex(r => r.player), me = race.racers[mine];
     if (!me) return;
+    this.showWay(race, me, unit);
+    if (race.mode !== 'roam') this.showCars(race, mine, unit);
     c.save();
     c.translate(this.x(me), this.y(me));
     c.rotate(-me.yaw);
@@ -85,6 +91,66 @@ export class Chart {
     c.fillStyle = '#22d8ff'; c.strokeStyle = '#001626'; c.lineWidth = 3;
     c.stroke(); c.fill();
     c.restore();
+  }
+
+  /** The road to the next checkpoint in green, and the way back to it for anyone who has left it. */
+  private showWay({ ahead, gate, wrongWay, mode }: RaceView, me: Spot, unit: number): void {
+    const c = this.ctx, end = ahead[ahead.length - 1], go = this.root.querySelector('.go')!;
+    const lost = !!end && Math.hypot(ahead[0].x - me.x, ahead[0].z - me.z) > 16;
+    const far = end ? metresOf(ahead) + (lost ? Math.hypot(ahead[0].x - me.x, ahead[0].z - me.z) : 0) : 0;
+    const text = wrongWay ? 'Wrong way: turn round' : lost ? 'Follow the dashes back to the road' : gate ? `${gate} in ${far < 1000 ? `${Math.round(far / 10) * 10} m` : `${(far / 1000).toFixed(1)} km`}` : mode === 'roam' ? 'Free drive' : '';
+    if (go.textContent !== text) go.textContent = text;
+    go.classList.toggle('wrong', wrongWay);
+    if (!end) return;
+    c.lineCap = c.lineJoin = 'round';
+    c.beginPath();
+    for (const p of ahead) c.lineTo(this.x(p), this.y(p));
+    c.strokeStyle = '#04150d'; c.lineWidth = 11 * unit; c.stroke();
+    c.strokeStyle = GO; c.lineWidth = 7.5 * unit; c.stroke();
+    if (lost) {
+      const to = ahead[Math.min(4, ahead.length - 1)];
+      c.beginPath(); c.moveTo(this.x(me), this.y(me)); c.lineTo(this.x(to), this.y(to));
+      c.setLineDash([7 * unit, 9 * unit]); c.lineWidth = 4 * unit; c.stroke(); c.setLineDash([]);
+    }
+    if (!gate) return;
+    c.save();
+    c.translate(this.x(end), this.y(end)); c.rotate(Math.PI / 4); c.scale(unit, unit);
+    c.beginPath(); c.rect(-8, -8, 16, 16);
+    c.fillStyle = GO; c.strokeStyle = '#04150d'; c.lineWidth = 3; c.stroke(); c.fill();
+    c.restore();
+  }
+
+  /** Every rival with their place in the race, and the names there is room for. */
+  private showCars({ racers }: RaceView, mine: number, unit: number): void {
+    const c = this.ctx, r = 9 * unit, half = 10 * unit;
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    c.font = `700 ${14 * unit}px Rajdhani, Arial, sans-serif`;
+    for (let i = racers.length - 1; i >= 0; i--) {
+      if (i === mine) continue;
+      const x = this.x(racers[i]), y = this.y(racers[i]);
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
+      c.fillStyle = '#d92c22'; c.strokeStyle = '#18090c'; c.lineWidth = 2 * unit;
+      c.fill(); c.stroke();
+      c.fillStyle = '#fff'; c.fillText(String(i + 1), x, y + unit);
+    }
+    // The player comes first, then the cars round them and the leader, then whoever still fits.
+    const order = racers.map((_, i) => i).sort((a, b) => (a && Math.abs(a - mine)) - (b && Math.abs(b - mine)) || a - b);
+    order.splice(order.indexOf(mine), 1); order.unshift(mine);
+    const taken = racers.map(p => [this.x(p) - r, this.y(p) - r, this.x(p) + r, this.y(p) + r]);
+    c.font = `italic 700 ${15 * unit}px Rajdhani, Arial, sans-serif`;
+    for (const i of order) {
+      const { name } = racers[i], x = this.x(racers[i]), y = this.y(racers[i]), wide = c.measureText(name).width, before = this.sides.get(name) ?? 0, off = (i === mine ? 19 : 14) * unit;
+      for (let k = 0; k < 4; k++) {
+        const side = (before + k) % 4, left = side === 0 ? x + off : side === 1 ? x - off - wide : x - wide / 2, top = side === 2 ? y - off - half * 1.6 : side === 3 ? y + off - half * .3 : y - half;
+        if (left < 4 || left + wide > this.canvas.width - 4 || top < 2 || top + half * 2 > this.canvas.height - 2) continue;
+        if (i !== mine && taken.some(([a, b, d, e], n) => n !== i && left < d && left + wide > a && top < e && top + half * 2 > b)) continue;
+        this.sides.set(name, side);
+        taken.push([left - 3 * unit, top, left + wide + 3 * unit, top + half * 2]);
+        c.lineWidth = 4.5 * unit; c.strokeStyle = '#050912e6'; c.strokeText(name, left + wide / 2, top + half);
+        c.fillStyle = i === mine ? '#22d8ff' : '#fff'; c.fillText(name, left + wide / 2, top + half);
+        break;
+      }
+    }
   }
 
   private lay(race: RaceView, title: string, local: string, { places = [], land }: ChartFacts, w: number, h: number): void {
@@ -162,8 +228,8 @@ export class Chart {
     const heights = route.map(p => p.y ?? 0), climb = Math.max(...heights) - Math.min(...heights);
     this.root.querySelector('h3')!.innerHTML = '';
     this.root.querySelector('h3')!.append(`${title} `, Object.assign(document.createElement('i'), { textContent: local }));
-    this.root.querySelector('p')!.textContent = [`${(metres / 1000).toFixed(1)} km`, climb > 2 ? `${Math.round(climb)} m of climb` : '', `${Math.round((west - east + 40) / 10) * 10} × ${Math.round((north - south + 40) / 10) * 10} m`].filter(Boolean).join('  ·  ');
+    this.root.querySelector('.facts')!.textContent = [`${(metres / 1000).toFixed(1)} km`, climb > 2 ? `${Math.round(climb)} m of climb` : '', `${Math.round((west - east + 40) / 10) * 10} × ${Math.round((north - south + 40) / 10) * 10} m`].filter(Boolean).join('  ·  ');
     this.root.querySelector<HTMLElement>('.short')!.hidden = !branch;
-    this.root.querySelector<HTMLElement>('.rival')!.hidden = race.mode === 'roam';
+    for (const key of ['.rival', '.gate']) this.root.querySelector<HTMLElement>(key)!.hidden = race.mode === 'roam';
   }
 }

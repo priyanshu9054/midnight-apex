@@ -60,11 +60,12 @@ export function frameAt(frames: Frame[], distance: number): Frame {
   return frames[frames.length - 1];
 }
 
-export function distanceAtZ(frames: Frame[], z: number, after = false): number {
+/** The road passes most heights of the map twice: `after` looks on the way back, `before` only as far as that distance. */
+export function distanceAtZ(frames: Frame[], z: number, after = false, before = Infinity): number {
   let best = frames[0];
   let bestErr = Infinity;
   for (const f of frames) {
-    if (after && f.distance < frames[frames.length - 1].distance * 0.5) continue;
+    if (after && f.distance < frames[frames.length - 1].distance * 0.5 || f.distance > before) continue;
     const err = Math.abs(f.pos.z - z);
     if (err < bestErr) { bestErr = err; best = f; }
   }

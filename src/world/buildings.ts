@@ -21,6 +21,8 @@ export interface BlockOptions {
   gap: number;
   startDistance?: number;
   endDistance?: number;
+  /** Widen the last plots so that they end exactly at `endDistance`. */
+  fit?: boolean;
 }
 
 const FLOOR_HEIGHT = 3.2;
@@ -65,8 +67,11 @@ export function buildBlock(frames: Frame[], opts: BlockOptions, buckets: Buckets
   const to = opts.endDistance ?? frames[frames.length - 1].distance;
   let d = opts.startDistance ?? 0;
   while (d < to) {
-    const width = opts.minWidth + rng() * (opts.maxWidth - opts.minWidth);
-    if (d + width > to) break;
+    let width = opts.minWidth + rng() * (opts.maxWidth - opts.minWidth);
+    // The last ones share what is left, so that no hole stays before a corner.
+    const left = to - d;
+    if (opts.fit && left > opts.minWidth * .6) width = left <= opts.maxWidth ? left : left < width + opts.gap + opts.minWidth ? (left - opts.gap) / 2 : width;
+    if (width > left + .001) break;
     const frame = frameAt(frames, d + width / 2);
     if (!frame) break;
 

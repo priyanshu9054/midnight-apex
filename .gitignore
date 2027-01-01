@@ -27,3 +27,6 @@ art/sources/
 # Your own songs. Played in development, never committed and never built.
 my-music/*
 !my-music/README.md
+
+# Python leftovers
+__pycache__/

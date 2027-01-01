@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { lerp, smoothstep } from '../../util/math';
 import { outdoors } from './air';
 import { Faces, WHITE, beside, lattice, paint, pressed, step, tone } from './build';
+import { deepen } from '../surfaces';
 import { dice } from './dice';
 import { yard } from './ground';
 import { HALF, frames, islandHeight } from './terrain';
@@ -520,6 +521,7 @@ export class Village {
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(1., .55, uWet);')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.9, .42, uWet);')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nvec3 spill = texture2D(uSpill, vLamp).rgb;\ntotalEmissiveRadiance += diffuseColor.rgb * spill * spill * uNight * 4.5;');
+      deepen(shader, .035);
     }), false);
     mesh.geometry.setAttribute('lamp', new THREE.Float32BufferAttribute(lamp, 2));
     this.group.add(mesh);

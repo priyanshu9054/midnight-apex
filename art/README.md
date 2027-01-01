@@ -14,6 +14,10 @@ art/
     car_details.py   interior and effect markers
     car_wheel.py     one wheel, reused four times
     build_garage.py  the underground garage of Harbor Eight, with its light and concrete
+    build_clutter.py the 42 things people leave about, one mesh each
+    import_cars.py, car_parts.py, car_fit.py  the race cars
+    import_people.py, peoplelib.py, people_skins.py  spectators, starter and drivers
+    import_trees.py  the island's trees
     carlib.py        profile maths, lofting, booleans, Blender plumbing
 ```
 
@@ -25,9 +29,34 @@ the links in [CREDITS.md](../CREDITS.md) into `art/sources/`, each named after
 the first eight characters of its model id, such as `f040d64e.glb`. `import_cars.py`
 holds the measurements and part rules for each car, and `car_parts.py` builds the parts
 we add ourselves: wings, the supercharger, wheels, the RX-7's wide body and the S2000's open top.
+`car_fit.py` then gives every car a steering wheel that turns, dials, pedals, belts, brakes, suspension
+and exhaust, each laid on by casting rays at that car's own panels.
 
-`scripts/build_crowd.py` builds the spectators, and `scripts/make_music.mjs`
-composes and renders the soundtrack.
+`scripts/make_music.mjs` composes and renders the soundtrack.
+
+## People
+
+From the [Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox), put the folders of the sixteen
+adults named at the top of `import_people.py` and the library's `Animations` folder into `art/sources/people/`. Then:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+    --python art/scripts/import_people.py               # bodies, motion, driving poses
+python3 -I art/scripts/people_skins.py                  # their pictures (needs Pillow)
+```
+
+Add `-- --seats` to the first to work out only the driving poses. Do that after changing any car's cabin,
+or hands will miss the wheel.
+
+## Trees
+
+Download the four packs listed in [CREDITS.md](../CREDITS.md) into `art/sources/` as `a5e4e64f.glb`, `b5d2833c.glb`,
+`e1e9c07b.glb` and `sugi/source/sugi.glb`, then run `import_trees.py` in Blender in the same way.
+
+## Things lying about
+
+`build_clutter.py` needs no sources. After `--`, `--sheet picture.png` draws everything on one sheet and
+`--only carton,drum` builds just those.
 
 ## The underground garage
 

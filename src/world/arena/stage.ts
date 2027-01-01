@@ -30,6 +30,10 @@ class ArenaWalls implements CollisionWorld {
   resolve(x: number, z: number, yaw: number, halfLength: number, halfWidth: number, out: Contact, level = 0): boolean {
     return (level > (LOW + HIGH) / 2 ? this.deck : this.ground).resolve(x, z, yaw, halfLength, halfWidth, out);
   }
+
+  sight(ax: number, az: number, bx: number, bz: number, level = 0): number {
+    return (level > (LOW + HIGH) / 2 ? this.deck : this.ground).sight(ax, az, bx, bz);
+  }
 }
 
 /** Harbor Eight's lap in the form the race code reads. Building it also puts the cars on its ground. */

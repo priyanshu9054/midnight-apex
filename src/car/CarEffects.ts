@@ -10,6 +10,7 @@ export interface CarEffectState {
   nitro: number;
   reverse: boolean;
   speed: number;
+  rpm?: number;
 }
 
 const ROWS = 11;
@@ -52,6 +53,7 @@ export class CarEffects {
           uBrake: { value: 0 }, uBeam: { value: beams }, uFire: { value: 0 }, uWet: { value: 1 }, uDark: { value: 1 },
           uLamp: { value: new THREE.Vector2(Math.abs(t.headlights[0]?.x ?? .6), t.headlights[0]?.z ?? 1.9) },
           uTail: { value: new THREE.Vector2(Math.abs(t.taillights[0]?.x ?? .55), t.taillights[0]?.z ?? -2.1) },
+          uLamps: car.damage.uniforms.uLamps,
         },
         vertexShader: `
           varying vec2 p; varying vec2 w; varying vec3 eye;
@@ -63,7 +65,7 @@ export class CarEffects {
             gl_Position = projectionMatrix * viewMatrix * at;
           }`,
         fragmentShader: `
-          uniform vec3 uGlow; uniform float uGlowLevel, uBrake, uBeam, uFire, uWet, uDark; uniform vec2 uLamp, uTail;
+          uniform vec3 uGlow; uniform float uGlowLevel, uBrake, uBeam, uFire, uWet, uDark; uniform vec2 uLamp, uTail; uniform vec4 uLamps;
           varying vec2 p; varying vec2 w; varying vec3 eye;
           float hash(vec2 q) { q = fract(q * vec2(123.34, 456.21)); q += dot(q, q + 45.32); return fract(q.x * q.y); }
           float noise(vec2 q) { vec2 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f);
@@ -83,16 +85,17 @@ export class CarEffects {
               vec2 h = p - vec2(s * uLamp.x, uLamp.y);
               float width = .42 + h.y * .17;
               float beam = exp(-pow((h.x - s * h.y * .03) / width, 2.)) * smoothstep(.5, 4.5, h.y) / (1. + h.y * h.y * .012) * (1. - smoothstep(14., 23., h.y));
-              light += vec3(.72, .84, 1.) * beam * uBeam * .035;
+              light += vec3(.72, .84, 1.) * beam * uBeam * .035 * (s > 0. ? uLamps.x : uLamps.y);
+              float lit = s > 0. ? uLamps.z : uLamps.w;
               vec2 r = p - vec2(s * uTail.x, uTail.y);
               float red = exp(-abs(r.x) * 2.6) * smoothstep(.1, -.5, r.y) * exp(r.y * .50);
-              light += vec3(1., .018, .012) * red * (.05 + .15 * uBrake) * uDark;
+              light += vec3(1., .018, .012) * lit * red * (.05 + .15 * uBrake) * uDark;
               // The lamp mirrored in the film of water, smeared towards whoever is looking.
               vec3 halfway = normalize(toEye + normalize(vec3(s * uTail.x, .82, uTail.y - .06) - vec3(p.x, 0., p.y)));
               vec2 slope = halfway.xz / halfway.y;
               float across = dot(slope, vec2(-sight.y, sight.x)), down = dot(slope, sight);
               float smear = exp(-across * across * 330. - down * down * 17.) * step(p.y, uTail.y);
-              light += vec3(1., .035, .018) * smear * (.35 + .9 * grit) * (.15 + .85 * pow(1. - toEye.y, 3.)) * (.55 + .8 * uBrake) * uWet;
+              light += vec3(1., .035, .018) * lit * smear * (.35 + .9 * grit) * (.15 + .85 * pow(1. - toEye.y, 3.)) * (.55 + .8 * uBrake) * uWet;
             }
             float fire = exp(-dot(p - vec2(.4, -3.), p - vec2(.4, -3.)) * .55);
             light += mix(vec3(1., .42, .1), vec3(.3, .35, 1.), clamp(uFire - 1., 0., 1.)) * fire * min(uFire, 1.4) * .22;
@@ -135,9 +138,9 @@ export class CarEffects {
     glareGeo.setIndex(index);
     this.glare = new THREE.Mesh(glareGeo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-      uniforms: { uBrake: { value: 0 }, uHead: { value: beams } },
+      uniforms: { uBrake: { value: 0 }, uHead: { value: beams }, uLamps: car.damage.uniforms.uLamps },
       vertexShader: `
-        attribute vec2 corner; attribute float kind; uniform float uBrake, uHead;
+        attribute vec2 corner; attribute float kind; uniform float uBrake, uHead; uniform vec4 uLamps;
         varying vec2 q; varying vec3 tint;
         void main() {
           vec4 view = modelViewMatrix * vec4(position, 1.);
@@ -146,6 +149,7 @@ export class CarEffects {
           float distance = -view.z;
           float size = kind > .5 ? .34 + distance * .021 : .26 + distance * .010 + uBrake * .12;
           float level = kind > .5 ? uHead * pow(aim, 5.) * .85 : pow(aim, 1.6) * (.15 + .5 * uBrake);
+          level *= kind > .5 ? (position.x > 0. ? uLamps.x : uLamps.y) : (position.x > 0. ? uLamps.z : uLamps.w);
           tint = (kind > .5 ? vec3(.80, .9, 1.) : vec3(1., .03, .015)) * level;
           view.xyz *= 1. - min(.35, distance * .05) / max(distance, .5);
           view.xy += corner * size * step(.01, level);

@@ -24,9 +24,9 @@ type Spot = [x: number, y: number, z: number];
  * Where the driver sits (as in art/scripts/import_cars.py) and where the other
  * onboard cameras go: over the scuttle and ahead of the nose. +X is the car's left.
  */
-export const SEATS: Record<CarId, { driver: Spot; hood: Spot; bumper: Spot; /** The wheel is on the other side from the driver figure. */ leftHand?: true }> = {
+export const SEATS: Record<CarId, { driver: Spot; hood: Spot; bumper: Spot }> = {
   r34: { driver: [-.36, .43, -.10], hood: [0, 1.14, .62], bumper: [0, .52, 2.34] },
-  supra: { driver: [-.36, .38, -.02], hood: [0, 1.05, .62], bumper: [0, .52, 2.38], leftHand: true },
+  supra: { driver: [.36, .38, -.22], hood: [0, 1.05, .62], bumper: [0, .52, 2.38] },
   rx7: { driver: [-.33, .36, -.02], hood: [0, .99, .62], bumper: [0, .50, 2.17] },
   evo: { driver: [-.36, .42, 0], hood: [0, 1.25, .80], bumper: [0, .54, 2.32] },
   s15: { driver: [-.35, .38, 0], hood: [0, 1.04, .62], bumper: [0, .50, 2.29] },
@@ -41,8 +41,9 @@ export const SEATS: Record<CarId, { driver: Spot; hood: Spot; bumper: Spot; /** 
 
 /** The onboard cameras of one car. */
 export function eyesOf(id: CarId): Record<'hood' | 'bumper' | 'cockpit', Spot> {
-  const { driver: [x, y, z], hood, bumper, leftHand } = SEATS[id];
-  return { hood, bumper, cockpit: [leftHand ? -x : x, y + .62, z - .02] };
+  const { driver: [x, y, z], hood, bumper } = SEATS[id];
+  // Low enough in both Nissans to see all of the dials under the rim of the wheel.
+  return { hood, bumper, cockpit: [x, y + (id === 'r34' ? .588 : id === 's15' ? .565 : .62), z - .02] };
 }
 
 export interface GarageCar {

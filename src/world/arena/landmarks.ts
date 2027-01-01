@@ -9,6 +9,8 @@ import { HALL } from './hall';
 import { onLand } from './harbor';
 import { COLD, GARAGE, WARM, type Taken } from './props';
 import { onDeck } from './road';
+import type { Wall } from '../graffiti';
+import { stallTaken, type Shed } from './lived';
 import { Signs, stencil } from './signs';
 import { DECK } from './stage';
 
@@ -16,7 +18,7 @@ import { DECK } from './stage';
 
 const PI = Math.PI, v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const CONCRETE = 0x6c7078, DARK = 0x23262d, YELLOW = 0xd9921e;
-type Put = { kit: Kit; lamps: Lamps; glows: Glows; signs: Signs; taken: Taken; people: Spectator[]; cars: ParkingSpot[] };
+type Put = { kit: Kit; lamps: Lamps; glows: Glows; signs: Signs; taken: Taken; people: Spectator[]; cars: ParkingSpot[]; /** Flat places that invite paint. */ walls: Wall[] };
 
 /** Anything swept across a straight stretch of road is placed in its own frame: right, up, ahead. */
 function frame(s: Section) {
@@ -41,7 +43,7 @@ function garage({ kit, lamps, glows, signs, people, cars }: Put): void {
   }
   // What is under that ceiling comes from Blender (see garage.ts). Its lamps are listed here for the cars that pass below.
   box('concrete', [.3, ROOF, half * 2], SIDE + .36, ROOF / 2, 0, 0x5b5f67);
-  for (let k = 0; k < HALL.bays; k++) for (const r of [-4.25, 4.25]) { const p = at(r, ROOF - .84, -half + (k + .5) * HALL.pitch); lamps.add(p.x, p.y, p.z, WARM, 26, true); glows.halo(p.x, p.y, p.z, AMBER, 2.2, .2); }
+  for (let k = 0; k < HALL.bays; k++) for (const r of [-4.25, 4.25]) { const p = at(r, ROOF - .84, -half + (k + .5) * HALL.pitch); const worn = r === -4.25 && k === 8; lamps.add(p.x, p.y, p.z, WARM, 26, !worn); if (!worn) glows.halo(p.x, p.y, p.z, AMBER, 2.2, .2); }
   // Cold strips along the foot of both barriers, and light boxes hung over the walkways where drivers look.
   for (const e of [-1, 1]) {
     box('glow', [.03, .05, half * 2], e * (W - .035), .085, 0, CYAN, 2.4);
@@ -64,7 +66,7 @@ function garage({ kit, lamps, glows, signs, people, cars }: Put): void {
   // The meet: show cars nose out in the bays and everybody who came to see them.
   for (let k = 0; k < HALL.bays; k++) for (const e of [-1, 1]) {
     const a = -half + (k + .5) * HALL.pitch;
-    for (const off of [-1.85, 1.85]) if (rng() < .8) { const p = at(e * (W + 9.9), 0, a + off); cars.push({ x: p.x, z: p.z, yaw: yaw + e * PI / 2 + (rng() - .5) * .1, tint: new THREE.Color(COATS[Math.floor(rng() * COATS.length)]) }); }
+    for (const off of [-1.85, 1.85]) if (rng() < .8 && !stallTaken(k, e, Math.sign(off))) { const p = at(e * (W + 9.9), 0, a + off); cars.push({ x: p.x, z: p.z, yaw: yaw + e * PI / 2 + (rng() - .5) * .1, tint: new THREE.Color(COATS[Math.floor(rng() * COATS.length)]) }); }
     for (let i = 0; i < 11; i++) { const r = W + 1.2 + rng() ** 1.4 * 4.6, off = (rng() - .5) * 7.2; if (Math.abs(off) > 3.1 && r < W + 2.3) continue; const p = at(e * r, .0, a + off); people.push({ x: p.x, y: 0, z: p.z, yaw: yaw + e * PI / 2 + (rng() - .5) * .8, mood: .9 - (r - W) * .09 }); }
   }
 }
@@ -106,7 +108,7 @@ function gantries({ kit, lamps, glows, signs, taken }: Put): void {
 }
 
 /** The shed the shortcut runs through: open at both ends, framed in cold light. */
-function warehouseBay({ kit, lamps, glows, signs, taken, people }: Put): void {
+function warehouseBay({ kit, lamps, glows, signs, taken, people }: Put): Shed {
   const d = (warehouse.from + warehouse.to) / 2, s = branchAt(d), { yaw, at } = frame(s), half = (warehouse.to - warehouse.from) / 2, rng = dice(88), HIGH = 8.2, DOOR = 6.1, TALL = 5.6;
   // As wide as the circuit beside it allows, each side on its own.
   const room = (dir: number) => { for (let w = 17; w > 8; w -= .5) { let ok = true; for (let a = -half; a <= half; a += 3) { const p = at(w * dir, 0, a); if (offRoad(p.x, p.z) < 1.5 && w > 7) ok = false; } if (ok) return w; } return 8; };
@@ -146,10 +148,11 @@ function warehouseBay({ kit, lamps, glows, signs, taken, people }: Put): void {
     const b = branch[i], p = spot(b, (wallAt(b, dir) + .02) * dir);
     if (offRoad(p.x, p.z) > -.2) kit.box('glow', [.05, .07, 1.5], p.x, .5, p.z, p.yaw, CYAN, 2.6);
   }
+  return { at, yaw, left: L, right: R, half, door: DOOR };
 }
 
 /** Deck furniture, piers and the three steel arches. */
-function bridge({ kit, lamps, glows, taken }: Put): void {
+function bridge({ kit, lamps, glows, taken, walls }: Put): void {
   const STEEL = 0x7b8796;
   // A rail of light along both parapets, and the steel edge beam below.
   for (let i = 0; i < COUNT; i++) {
@@ -174,6 +177,7 @@ function bridge({ kit, lamps, glows, taken }: Put): void {
     kit.box('concrete', [7, top - 1.5 - base, 2.5], c.x, (top - 1.5 + base) / 2, c.z, yaw, CONCRETE);
     kit.box('concrete', [w * 2 - .6, 1.6, 3], c.x, top - .8, c.z, yaw, CONCRETE); kit.box('concrete', [10, .9, 5.5], c.x, base + .3, c.z, yaw, 0x565a62);
     taken.add(c.x, c.z, 5.5);
+    if (base === 0) for (const dir of [-1, 1]) walls.push({ x: c.x + s.tangent.x * dir * 1.25, y: 2.3, z: c.z + s.tangent.z * dir * 1.25, yaw: yaw + (dir > 0 ? 0 : PI), w: 7, h: 3.4 });
     for (const a of [-2.3, 2.3]) { const p = at(0, 0, a); kit.box('glow', [5, .12, .12], p.x, base + 1, p.z, yaw, AMBER, 2.6); }
   }
   // Arches: two ribs that stand on the deck's own edge and lean with the road, held together over the traffic.
@@ -242,7 +246,7 @@ function guidance({ kit, glows, signs }: Put, group: THREE.Group): number {
 }
 
 /** Sheds and billboards beside the straight and the sweeper, and the people parked along it. */
-function roadside({ kit, lamps, glows, signs, taken, people, cars }: Put): void {
+function roadside({ kit, lamps, glows, signs, taken, people, cars, walls }: Put): void {
   const rng = dice(9091);
   for (const side of [-1, 1]) for (let d = 176; d < 700; d += 38 + rng() * 14) {
     const s = sectionAt(d), { yaw, at } = frame(s), deep = 20 + rng() * 10, long = 26 + rng() * 8, r = side * (wallAt(s, side) + 21 + deep / 2), tall = 8 + rng() * 9, c = at(r, 0, 0);
@@ -250,7 +254,9 @@ function roadside({ kit, lamps, glows, signs, taken, people, cars }: Put): void 
     kit.box('concrete', [deep, tall, long], c.x, tall / 2, c.z, yaw, [0x4a4d55, 0x5a4b42, 0x3d4855, 0x525a5c][Math.floor(rng() * 4)]); kit.box('steel', [deep + .8, .7, long + .8], c.x, tall + .2, c.z, yaw, DARK);
     const front = r - side * (deep / 2 + .08), warm = rng() < .7;
     for (let a = -long / 2 + 3; a < long / 2 - 2; a += 5.4) {
-      const door = rng() < .55, p = at(front, door ? 2.2 : tall - 2, a + 1); if (door) { kit.box('steel', [.14, 4.4, 4.2], p.x, 2.2, p.z, yaw, 0x2b323c); const q = at(front - side * .12, 4.7, a + 1); kit.box('glow', [.1, .12, 1.4], q.x, q.y, q.z, yaw, warm ? 0xffb060 : 0x7fd0ff, 4); }
+      const door = rng() < .55;
+      if (!door && walls.length < 40) { const q = at(front, 2.1, a + 1); walls.push({ x: q.x, y: q.y, z: q.z, yaw: yaw + side * PI / 2, w: 5, h: 3.2 }); }
+      const p = at(front, door ? 2.2 : tall - 2, a + 1); if (door) { kit.box('steel', [.14, 4.4, 4.2], p.x, 2.2, p.z, yaw, 0x2b323c); const q = at(front - side * .12, 4.7, a + 1); kit.box('glow', [.1, .12, 1.4], q.x, q.y, q.z, yaw, warm ? 0xffb060 : 0x7fd0ff, 4); }
       for (let y = tall - 2; y > 5.6; y -= 3.1) if (rng() < .62) { const q = at(front, y, a + 1); kit.box('glow', [.1, 1.2, 3.4], q.x, q.y, q.z, yaw, rng() < .75 ? 0xffbf78 : 0x9fd8ff, .25 + rng() * .8); }
     }
     const l = at(front - side * 2.5, 5.2, 0); lamps.add(l.x, 5.6, l.z, warm ? WARM : COLD, 260); glows.halo(l.x + 0, 5, l.z, warm ? AMBER : CYAN, 3, .25);
@@ -286,9 +292,11 @@ function roadside({ kit, lamps, glows, signs, taken, people, cars }: Put): void 
 
 export function buildLandmarks(put: Omit<Put, 'signs'>) {
   const signs = new Signs(), group = new THREE.Group(), all = { ...put, signs };
-  garage(all); gantries(all); warehouseBay(all); bridge(all);
+  garage(all); gantries(all);
+  const shed = warehouseBay(all);
+  bridge(all);
   const boards = guidance(all, group);
   roadside(all);
   void length;
-  return { group, signs: signs.finish(), boards };
+  return { group, signs: signs.finish(), boards, shed };
 }

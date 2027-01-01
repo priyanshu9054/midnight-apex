@@ -22,6 +22,7 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import car_parts as kit
+import car_fit as fitting
 
 BLACK = (0.012, 0.012, 0.014)
 CARBON = dict(color=(0.016, 0.017, 0.020), rough=0.34, metal=0.35)
@@ -77,7 +78,7 @@ CARS = {
         ]),
     'rx7': dict(
         wheelbase=2.425, yaw=0, lods=(66000, 15000, 3600), wheel_tris=(5200, 900), loose_wheels=r'wheel',
-        plate=(0, 0.40), driver=(-0.33, 0.02, 0.36), wide=dict(front=0.050, rear=0.080, sill=0.040, tyre=1.12), drop=('paint', (-0.68, 1.62, 0.81), (0.68, 2.08, 1.06)),
+        plate=(0, 0.40), driver=(-0.33, 0.02, 0.36), pipes=((-0.571, 2.119, 0.26), (-0.476, 2.119, 0.26)), wide=dict(front=0.050, rear=0.080, sill=0.040, tyre=1.12), drop=('paint', (-0.68, 1.62, 0.81), (0.68, 2.08, 1.06)),
         parts=lambda body, yf, yr: kit.wide_kit(tag, yf, yr),
         rules=[
             (r'\|Car_body', 'paint', dict(weight=2.0)),
@@ -90,7 +91,7 @@ CARS = {
         ]),
     'evo': dict(
         wheelbase=2.625, yaw=0, lods=(56000, 14000, 3400), wheel_tris=(4600, 900),
-        plate=(0, 0.52), driver=(-0.36, 0.0, 0.42),
+        plate=(0, 0.52), driver=(-0.36, 0.0, 0.42), pipes=((-0.508, 2.206, 0.334), (-0.508, 2.206, 0.334)),
         rules=[
             (r'_Brake|Rear_Breaks', 'solid', dict(group='caliper', color=(0.55, 0.02, 0.012), rough=0.4, metal=0.2)),
             (r'[FR][LR]_Wheel.*Tyres', 'rubber', dict(group='wheel')),
@@ -107,8 +108,8 @@ CARS = {
             (r'.', 'solid', TRIM),
         ]),
     'supra': dict(
-        wheelbase=2.55, yaw=-90, lods=(52000, 14000, 3400), wheel_tris=(5200, 900), loose_wheels=r'Roues',
-        plate=(0, 0.50), driver=(-0.36, 0.02, 0.38),
+        wheelbase=2.55, yaw=-90, lods=(52000, 14000, 3400), wheel_tris=(5200, 900), loose_wheels=r'Roues', five_spoke=dict(spoke=dict(color=(0.60, 0.61, 0.64), rough=0.24, metal=1.0, weight=3)),
+        plate=(0, 0.50), driver=(0.36, 0.22, 0.38),
         cut=lambda role, p, a: (role == 'paint') & (p[:, 1] > 1.56) & (p[:, 2] > np.where(np.abs(p[:, 0]) < 0.58, 1.10, np.interp(p[:, 1], (1.56, 1.80, 2.25), (1.085, 0.965, 0.945)))),
         parts=lambda body, yf, yr: kit.race_wing(tag, 0.76, 1.84, 1.345, 0.925, chord=0.28, legs=0.43),
         rules=[
@@ -125,7 +126,7 @@ CARS = {
         ]),
     's15': dict(
         wheelbase=2.525, yaw=180, native=True, cabin=(0.92, 0.80, 0.82, 0, 0.16, 0.02), lods=(34000, 11000, 3200), wheel_tris=(4000, 900),
-        plate=(0, 0.47), driver=(-0.35, 0.0, 0.38),
+        plate=(0, 0.47), driver=(-0.35, 0.0, 0.38), pipes=((0.376, 2.231, 0.271), (0.444, 2.231, 0.271)),
         parts=lambda body, yf, yr: kit.race_wing(tag, 0.69, 1.90, 1.045, 0.90, chord=0.22, legs=0.52, finish={}, role='paint', ends=None, lean=0.02, tilt=0.12),
         rules=[
             (r'Tires', 'rubber', dict(group='wheel')),
@@ -197,7 +198,7 @@ CARS = {
         ]),
     'r32': dict(
         wheelbase=2.615, yaw=0, lods=(50000, 14000, 3400), wheel_tris=(5200, 900),
-        plate=(0, 0.44), driver=(-0.36, 0.04, 0.38),
+        plate=(0, 0.44), driver=(-0.36, 0.04, 0.38), pipes=((0.509, 2.199, 0.303), (0.509, 2.199, 0.303)),
         rules=[
             (r'numberplate|nothing', None, {}),
             (r'\|rubber', 'rubber', dict(group='wheel')),
@@ -712,6 +713,24 @@ def empty(name, loc):
     e.location = loc; bpy.context.collection.objects.link(e); return e
 
 
+# What art/scripts/car_fit.py adds. `has` is what the source cabin already has; `disc` and `caliper` replace what it came with.
+ALL = 'tunnel shifter brake cards'
+FIT = {
+    'r34': dict(own='Object_111', has=ALL, lip=(0.055, 0.056, 0.062)),
+    'rx7': dict(has=ALL, disc=True, caliper=(0.72, 0.42, 0.02), lip=(0.52, 0.53, 0.56)),
+    'evo': dict(has=ALL, disc=True, caliper=(0.60, 0.012, 0.010), lip=(0.30, 0.31, 0.33), lamps=2),
+    'supra': dict(has='tunnel shifter cards', caliper=(0.62, 0.05, 0.01), lip=(0.60, 0.61, 0.64)),
+    's15': dict(has='tunnel shifter brake', disc=True, caliper=(0.02, 0.10, 0.42), nuts=5, lip=(0.62, 0.63, 0.66), lamps=2),
+    'r32': dict(has='cards', disc=True, caliper=(0.50, 0.012, 0.010), lip=(0.30, 0.20, 0.10)),
+    'charger': dict(has='tunnel shifter brake', caliper=(0.55, 0.012, 0.010), lip=(0.60, 0.61, 0.64)),
+    'mustang': dict(has='', caliper=(0.60, 0.40, 0.02), lip=(0.56, 0.57, 0.60)),
+    'lykan': dict(has='tunnel shifter brake', mid=True, disc=True, caliper=(0.62, 0.012, 0.008), lip=(0.10, 0.10, 0.11), lamps=3),
+    'daytona': dict(has=ALL, disc=True, caliper=(0.10, 0.10, 0.11), lip=(0.55, 0.56, 0.59)),
+    's2000': dict(has='tunnel shifter cards', open=True, caliper=(0.60, 0.30, 0.02), nuts=5, lip=(0.62, 0.63, 0.66), lamps=2),
+    'eclipse': dict(has='tunnel shifter brake', nuts=5, lip=(0.50, 0.51, 0.54)),
+}
+
+
 # Written into every exported file. CC BY 4.0 asks for this to stay with the model.
 CREDIT = {
     'r34': '"GTR-r34" by ARjun.JS (https://sketchfab.com/3d-models/f040d64eefbb41fc9766aef2fd1f0f0a)',
@@ -727,24 +746,6 @@ CREDIT = {
     'mustang': '"\'67 Mustang (High poly)" by Nick Broad (https://sketchfab.com/3d-models/4223fcc87baa4ac58be2910a5367d7d0)',
     'lykan': '"lykan hypersports car" by shindedhirendra780 (https://sketchfab.com/3d-models/231de71589a04c3387eb99d8284b1609)',
 }
-
-
-def driver(at):
-    """A helmeted driver, so no car on the grid looks abandoned."""
-    x, y, z = at; made = []
-    def ball(p, r, s=(1, 1, 1), opt=None, rot=0.0):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=r, location=(x + p[0], y + p[1], z + p[2]), rotation=(rot, 0, 0))
-        o = bpy.context.object; o.scale = s; only([o]); bpy.ops.object.transform_apply(); tag(o, 'solid', 'body', dict(weight=0.6, far=False, **opt)); made.append(o)
-    suit = dict(color=(0.03, 0.035, 0.05), rough=0.85, metal=0); shell = dict(color=(0.55, 0.56, 0.6), rough=0.18, metal=0.1)
-    ball((0, 0, 0.60), 0.135, (0.93, 1.08, 1.0), shell)
-    ball((0, -0.045, 0.605), 0.118, (0.98, 1.05, 0.55), dict(color=(0.01, 0.012, 0.02), rough=0.05, metal=0.6))
-    ball((0, 0.03, 0.27), 0.2, (1.05, 0.62, 1.25), suit, -0.18)
-    for s in (-1, 1):
-        ball((s * 0.2, 0.0, 0.36), 0.085, (1, 1, 1.1), suit)
-        ball((s * 0.21, -0.14, 0.27), 0.06, (0.9, 2.3, 0.9), suit, 0.35)
-        ball((s * 0.15, -0.34, 0.31), 0.05, (0.9, 2.0, 0.9), suit, -0.2)
-        ball((s * 0.13, -0.42, 0.34), 0.045, (1, 1, 1), dict(color=(0.02, 0.02, 0.02), rough=0.7, metal=0))
-    return made
 
 
 def intercooler(at):
@@ -888,6 +889,19 @@ def main():
     if 'five_spoke' in cfg:
         for o in hub: bpy.data.objects.remove(o)
         hub = kit.five_spoke(tag, float(rim), float(half), **cfg['five_spoke'])
+    extra = FIT[name]; brake_at = (0.037, 0.205)
+    def finish_of(o):
+        c = np.empty(len(o.data.loops) * 4, np.float32); o.data.color_attributes['Col'].data.foreach_get('color', c); return c.reshape(-1, 4)[:, :3].mean(0)
+    if extra.get('disc'):
+        for o in [o for o in hub if np.abs(finish_of(o) - DISC['color']).max() < 0.01]: hub.remove(o); bpy.data.objects.remove(o)
+    if extra.get('caliper'):
+        for o in caliper: bpy.data.objects.remove(o)
+        turning, caliper, brake_at = fitting.brakes(tag, hub, float(rim), float(half), extra['caliper'], bool(extra.get('disc')))
+    else: turning = []
+    turning += fitting.valve(tag, float(rim), float(half))
+    if extra.get('nuts'): turning += fitting.nuts(tag, hub, extra['nuts'])
+    lip = fitting.rim_lip(tag, float(rim), float(half)); tag(lip, 'solid', 'wheel', dict(color=extra['lip'], rough=0.2, metal=1.0)); turning.append(lip)
+    log('brake', [round(float(v), 3) for v in brake_at])
     wheel = hub
     tyre = lambda segs: lathe_tyre(float(r), float(rim), float(half), segs)
 
@@ -910,7 +924,6 @@ def main():
             weld(o); body.append(o)
     if cfg.get('cut'): body = kit.cut(body, cfg['cut'], cfg.get('slices', ()))
     if cfg.get('drop'): body = kit.drop(body, *cfg['drop'])
-    if cfg.get('driver'): body += driver(cfg['driver'])
     if cfg.get('cooler'): body += intercooler(cfg['cooler'])
     if cfg.get('bulge'): body.append(bulge([o for o in body if o['role'] == 'paint'], *cfg['bulge']))
     # Bulkheads: nothing should be visible through a bumper opening but darkness.
@@ -927,6 +940,28 @@ def main():
     if cfg.get('slats'): body += slats(*cfg['slats'])
     tail = max(float(coords(o)[:, 1].max()) for o in body)
     if cfg.get('parts'): body += cfg['parts'](body, yf_, yr_)
+
+    # --- the cabin, the underside and the small things -----------------------
+    sx, sy, sz = cfg['driver']; side = wheel_side = 1 if sx > 0 else -1; fitted = []; has = extra['has'].split()
+    fitting.upholster(body, cfg['driver'])
+    body, steer, hub_at, axis, turn_r = fitting.take_wheel(body, cfg['driver'], side, extra.get('own'))
+    steer += fitting.spokes(tag, steer, hub_at, axis, turn_r)
+    log('steering wheel', hub_at.round(3).tolist(), 'axis', axis.round(3).tolist(), 'radius', round(turn_r, 3), 'pieces', len(steer))
+    eye = np.array([abs(sx) * side, sy + 0.02, sz + (0.588 if name == 'r34' else 0.62)])
+    if name == 'r34': dials = None
+    else: hood_, *dials = fitting.dash(tag, body, cfg['driver'], side, eye, hub_at, axis, turn_r); fitted += hood_; log('dials', [np.round(v, 3).tolist() for v in dials])
+    fitted += fitting.cabin(tag, body, cfg['driver'], side, yf_, sill, has)[0]
+    if not extra.get('open'): fitted += fitting.headlining(tag, body, cfg['driver'])
+    if extra.get('lamps'):
+        new, old = fitting.headlamps(tag, body, extra['lamps']); log('lamps', len(new))
+        names = {o.name for o in bpy.data.objects}; body = [o for o in body if o.name in names and o not in new and len(o.data.polygons)]
+        body += [o for o in new if o['role'] == 'lens']; fitted += [o for o in new if o['role'] != 'lens']
+    fitted += fitting.seals(tag, body); fitted += fitting.fuel_door(tag, body, yr_, -side, 0.80 if name != 'lykan' else 0.74)
+    if name in ('s15', 'charger', 's2000', 'daytona', 'rx7'): fitted += fitting.wipers(tag, body, sy)
+    if name in ('rx7', 's15', 'eclipse', 's2000'): fitted += fitting.tow_strap(tag, body, -0.42, 0.33)
+    if name in ('charger', 'daytona', 'mustang', 'rx7'): fitted += fitting.bonnet_pins(tag, body, yf_ - 0.45, (0.55,))
+    blades = None if cfg.get('cooler') or extra.get('mid') else fitting.fan(tag, body + fitted, front + 0.225, nose + 0.14, 0.62)
+    log('fan', blades and [round(float(v), 3) for v in blades[1]])
 
     # --- markers -------------------------------------------------------------
     marks = [empty('wheel_' + q, [float(v) for v in c]) for q, c in centre.items()]
@@ -951,6 +986,13 @@ def main():
             for i, x in enumerate(xs): marks.append(empty(f'exhaust_{i}', (float(x), float(th[1]), float((tl[2] + th[2]) / 2))))
     if not any(m.name.startswith('exhaust') for m in marks):
         for i, x in enumerate((0.42, 0.50)): marks.append(empty(f'exhaust_{i}', (x, tail - 0.04, 0.27)))
+    fitted += fitting.underneath(tag, centre, yf_, yr_, sill, [tuple(m.location) for m in marks if m.name.startswith('exhaust')], sy, bool(extra.get('mid')), extra.get('caliper') or (0.55, 0.012, 0.012))
+    if name == 'supra': fitted += fitting.tips(tag, [tuple(m.location) for m in marks if m.name.startswith('exhaust')])
+    # A point and a second one along from it give the game a place, a direction and a size.
+    for label, a, b in (('steer', hub_at, axis * turn_r), ('brake', (brake_at[0], 0, 0), (0, 0, brake_at[1]))) + ((('dials', dials[0], dials[1]),) if dials else ()):
+        marks += [empty(label, [float(v) for v in a]), empty(label + '_to', [float(u + v) for u, v in zip(a, b)])]
+    marks.append(empty('seat', (abs(sx) * wheel_side, sy, sz)))
+    if blades: marks.append(empty('fan', [float(v) for v in blades[1]]))
     # The number plate hangs just clear of whatever sticks out furthest behind it.
     px, pz, *py = cfg['plate']
     if not py:
@@ -1000,9 +1042,14 @@ def main():
         for o in copies(small(wheel, 0.02)) + [tyre(14)]:
             if 'R' == q[1]: o.data.transform(Matrix.Rotation(math.pi, 4, 'Z'))
             o.data.transform(Matrix.Translation([float(v) for v in centre[q]])); w2s.append(o)
-    finish(body, 'LOD0_body', l0, True, False)
-    decimate(wheel, w0 - 1400); finish(wheel + [tyre(52)], 'LOD0_wheel', 1e9, False, False)
-    if caliper: finish(caliper, 'LOD0_caliper', max(700, w0 // 5), False, False)
+    log('fitted', sum(tris(o) for o in fitted), 'body', sum(tris(o) for o in body))
+    if extra.get('open'): b1 += copies(steer)
+    decimate(body, l0); finish(body + fitted, 'LOD0_body', 1e9, True, False)
+    decimate(wheel, w0); finish(wheel + turning + [tyre(72)], 'LOD0_wheel', 1e9, False, False)
+    if caliper: finish(caliper, 'LOD0_caliper', max(2600, w0 // 5), False, False)
+    for o in steer: o.data.transform(Matrix.Translation([-float(v) for v in hub_at]))
+    finish(steer, 'LOD0_steer', 5000, False, False)
+    if blades: finish(blades[0], 'LOD0_fan', 1e9, False, False)
     finish(b1, 'LOD1_body', l1, True, True)
     decimate(w1s, w1 - 500); finish(w1s + [tyre(20)], 'LOD1_wheel', 1e9, False, True)
     decimate([o for o in w2s if o['role'] != 'rubber'], 500); decimate(b2, l2 * 2 // 3)

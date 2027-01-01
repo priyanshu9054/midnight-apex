@@ -93,6 +93,14 @@ function noiseTexture(): THREE.DataTexture {
 }
 air.uNoise.value = noiseTexture();
 
+/** One channel of the island's noise picture, as a shader reads it at this place of the texture. */
+export function noiseAt(u: number, v: number, channel: number): number {
+  const { data, width } = (air.uNoise.value as THREE.DataTexture).image as { data: Uint8Array; width: number };
+  const x = u * width - .5, y = v * width - .5, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, m = width - 1;
+  const at = (p: number, q: number) => data[((q & m) * width + (p & m)) * 4 + channel];
+  return ((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b) / 255;
+}
+
 type Shader = THREE.WebGLProgramParametersWithUniforms;
 /** Gives a stock material the island's haze, and whatever else `more` adds. */
 export function outdoors<T extends THREE.Material>(material: T, key: string, more?: (shader: Shader) => void): T {

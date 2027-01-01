@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { crossings } from './expressway';
+import { dice } from './island/dice';
 import { type Frame, mergeAll, makeRadialGlow } from './roadkit';
 
 /** Repeated kerb furniture and a lit pedestrian bridge at the end of the straight. */
@@ -15,6 +16,7 @@ export function boulevard(frames: Frame[], end: number) {
   const lightPools: THREE.BufferGeometry[] = [];
   const bark: THREE.BufferGeometry[] = [];
   const leaves: THREE.BufferGeometry[] = [];
+  const roll = dice(4242);
   function box(parts: THREE.BufferGeometry[], x: number, y: number, z: number,
     w: number, h: number, d: number) {
     parts.push(new THREE.BoxGeometry(w,h,d).translate(x,y,z));
@@ -24,10 +26,7 @@ export function boulevard(frames: Frame[], end: number) {
     box(amber,x,.735,z,1.67,.037,3.94);
     box(metal,x,.8,z,1.69,.08,3.96);
     for (let i = 0; i < 16; i++) {
-      const shrub = new THREE.IcosahedronGeometry(.42,0);
-      shrub.scale(1, .6 + .45*Math.sin(4*i)**2, 1);
-      shrub.translate(x + (i%2 ? .35 : -.35),.93,z + Math.floor(i/2)*.46 - 1.6);
-      foliage.push(shrub);
+      foliage.push(shrub(x + (i%2 ? .35 : -.35),.93,z + Math.floor(i/2)*.46 - 1.6, .6 + .45*Math.sin(4*i)**2, roll));
     }
     const trunk = new THREE.CylinderGeometry(.14,.245,height,10,16);
     const colors = [];
@@ -103,12 +102,45 @@ export function boulevard(frames: Frame[], end: number) {
   mesh(amber,new THREE.MeshBasicMaterial({ color: new THREE.Color(5,1.54,.16) }));
   mesh(pink,new THREE.MeshBasicMaterial({ color: new THREE.Color(5,.015,1.4) }));
   mesh(cyan,new THREE.MeshBasicMaterial({ color: new THREE.Color(.05,1.45,5) }));
-  mesh(foliage,new THREE.MeshStandardMaterial({ color: 0x578136, roughness: .51 }));
+  mesh(foliage,new THREE.MeshStandardMaterial({ color: 0x6d9a44, vertexColors: true, side: THREE.DoubleSide, roughness: .58 }));
   mesh(lightPools,new THREE.MeshBasicMaterial({ map: makeRadialGlow(), color: 0xff7819,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .47 }));
   mesh(bark,new THREE.MeshBasicMaterial({ vertexColors:true, map: barkTexture() }));
   mesh(leaves,new THREE.MeshBasicMaterial({ map: frondTexture(), vertexColors:true, side: THREE.DoubleSide, alphaTest: .38 }));
   return group;
+}
+
+/** A clipped bush: a dark heart with folded leaves standing out of it on every side. */
+function shrub(x: number, y: number, z: number, height: number, roll: () => number): THREE.BufferGeometry {
+  const LEAVES = 60, at: number[] = [], normal: number[] = [], color: number[] = [], index: number[] = [];
+  const heart = new THREE.IcosahedronGeometry(.27,1), inner = heart.attributes.position;
+  for (let i = 0; i < inner.count; i++) {
+    at.push(inner.getX(i),inner.getY(i)*height,inner.getZ(i)); normal.push(inner.getX(i)/.27,inner.getY(i)/.27,inner.getZ(i)/.27); color.push(.16,.17,.13); index.push(i);
+  }
+  const out = new THREE.Vector3(), along = new THREE.Vector3(), across = new THREE.Vector3(), root = new THREE.Vector3(), point = new THREE.Vector3();
+  for (let i = 0; i < LEAVES; i++) {
+    // Spread evenly over the ball, leaving out the side that stands in the soil.
+    const up = 1 - 1.35*(i+.5)/LEAVES, turn = i*2.39996 + roll()*.7, flat = Math.sqrt(1-up*up);
+    out.set(Math.cos(turn)*flat,up,Math.sin(turn)*flat);
+    along.set(roll()-.5,roll()*.9-.1,roll()-.5).addScaledVector(out,.55).normalize();
+    across.crossVectors(along,out).normalize();
+    const long = .15+.09*roll(), wide = long*.27, tone = .55+.6*roll(), first = at.length/3;
+    root.copy(out).multiplyScalar(.27+.07*roll());
+    const corner = (a: number, b: number, lift: number, light: number) => {
+      point.copy(root).addScaledVector(along,a).addScaledVector(across,b).addScaledVector(out,lift);
+      at.push(point.x,point.y*height,point.z);
+      point.copy(out).addScaledVector(across,b > 0 ? .45 : b < 0 ? -.45 : 0).normalize();
+      normal.push(point.x,point.y,point.z); color.push(tone*light*(.85+.3*roll()),tone*light,tone*light*.8);
+    };
+    corner(0,0,0,.6); corner(long*.48,wide,.025,1); corner(long,0,-.01,1.15); corner(long*.48,-wide,.025,.9);
+    index.push(first,first+1,first+2,first,first+2,first+3);
+  }
+  const bush = new THREE.BufferGeometry();
+  bush.setAttribute('position',new THREE.Float32BufferAttribute(at,3));
+  bush.setAttribute('normal',new THREE.Float32BufferAttribute(normal,3));
+  bush.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+  bush.setIndex(index);
+  return bush.translate(x,y,z);
 }
 
 function frondTexture() {

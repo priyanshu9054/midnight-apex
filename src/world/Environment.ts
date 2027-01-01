@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lampless } from '../core/passes';
 import { liveReflection } from '../car/CarModel';
 
 export interface NightEnvironment {
@@ -121,13 +122,15 @@ export class Reflections {
     liveReflection.uProbeMix.value = 0;
     // The first cycle fills the whole cube so nothing flashes black.
     const count = this.filled < 6 ? 6 : 1;
-    for (let n = 0; n < count; n++) {
-      this.target.texture.generateMipmaps = this.face === 5;
-      this.renderer.setRenderTarget(this.target, this.face);
-      this.renderer.render(this.scene, this.cube.children[this.face] as THREE.PerspectiveCamera);
-      this.face = (this.face + 1) % 6;
-      this.filled++;
-    }
+    lampless(this.scene, () => {
+      for (let n = 0; n < count; n++) {
+        this.target.texture.generateMipmaps = this.face === 5;
+        this.renderer.setRenderTarget(this.target, this.face);
+        this.renderer.render(this.scene, this.cube.children[this.face] as THREE.PerspectiveCamera);
+        this.face = (this.face + 1) % 6;
+        this.filled++;
+      }
+    });
     this.renderer.setRenderTarget(before);
     this.renderer.shadowMap.autoUpdate = shadows;
     liveReflection.uProbe.value = this.target.texture;

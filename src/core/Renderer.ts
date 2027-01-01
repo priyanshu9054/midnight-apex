@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { damp } from '../util/math';
+import type { HazeLamp } from './DepthFx';
 import { PostFx } from './PostFx';
 import { Pace } from './Pace';
+import { drawPasses } from './passes';
 
 export type QualityPreset = 'low' | 'medium' | 'high';
 
@@ -18,14 +20,16 @@ export interface QualitySettings {
   mirror: number;
   /** Live reflections on bodywork. */
   probe: boolean;
+  /** Soft shading in corners, and light that hangs in the air. */
+  deep: boolean;
   /** Smoke, spray and spark budget. */
   particles: number;
 }
 
 export const QUALITY: Record<QualityPreset, QualitySettings> = {
-  low: { pixelRatio: 1.0, floor: .6, samples: 0, bloom: false, bloomStrength: 0, shadows: false, anisotropy: 2, mirror: 0, probe: false, particles: 120 },
-  medium: { pixelRatio: 1.0, floor: .7, samples: 4, bloom: true, bloomStrength: .15, shadows: true, anisotropy: 4, mirror: 512, probe: true, particles: 260 },
-  high: { pixelRatio: 1.5, floor: .55, samples: 4, bloom: true, bloomStrength: .17, shadows: true, anisotropy: 8, mirror: 800, probe: true, particles: 420 },
+  low: { pixelRatio: 1.0, floor: .6, samples: 0, bloom: false, bloomStrength: 0, shadows: false, anisotropy: 2, mirror: 0, probe: false, deep: false, particles: 120 },
+  medium: { pixelRatio: 1.0, floor: .7, samples: 4, bloom: true, bloomStrength: .15, shadows: true, anisotropy: 4, mirror: 512, probe: true, deep: false, particles: 320 },
+  high: { pixelRatio: 1.5, floor: .55, samples: 4, bloom: true, bloomStrength: .17, shadows: true, anisotropy: 8, mirror: 800, probe: true, deep: true, particles: 640 },
 };
 
 /**
@@ -52,6 +56,11 @@ const FinishShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     tGlow: { value: null as THREE.Texture | null },
+    /** How open each place is to light, and what the damp air adds. */
+    tShade: { value: null as THREE.Texture | null },
+    tHaze: { value: null as THREE.Texture | null },
+    uDeep: { value: 0 },
+    uHaze: { value: 0 },
     uGlow: { value: .1 },
     uExposure: { value: 1 },
     uTime: { value: 0 },
@@ -69,7 +78,7 @@ const FinishShader = {
   },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse, tGlow; uniform float uGlow, uExposure, uTime, uAspect, uSpeed, uNitro, uImpact, uNight; uniform vec2 uFocus; uniform vec4 uCar;
+    uniform sampler2D tDiffuse, tGlow, tShade, tHaze; uniform float uDeep, uHaze, uGlow, uExposure, uTime, uAspect, uSpeed, uNitro, uImpact, uNight; uniform vec2 uFocus; uniform vec4 uCar;
     varying vec2 vUv;
     ${FILM}
     float hash(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
@@ -90,6 +99,12 @@ const FinishShader = {
       if (split > .0008) {
         color.r = mix(color.r, texture2D(tDiffuse, vUv + away * split * 2.).r, .85);
         color.b = mix(color.b, texture2D(tDiffuse, vUv - away * split * 2.).b, .85);
+      }
+      if (uDeep > 0.) {
+        // Lamps and their reflections are not dimmed by the corner they sit in, and where the picture streaks past nothing is.
+        float peak = max(color.r, max(color.g, color.b));
+        color *= mix(1., texture2D(tShade, vUv).r, uDeep * (1. - .85 * smoothstep(.35, 1.6, peak)) * (1. - clamp(blur * 30., 0., .7)));
+        color += texture2D(tHaze, vUv).rgb * uHaze;
       }
       color += texture2D(tGlow, vUv).rgb * uGlow;
       color *= uExposure * (1. - mix(.24, .58, uNight) * smoothstep(.42, 1.18, length((vUv - .5) * vec2(uAspect * .82, 1.12))));
@@ -165,11 +180,22 @@ export class RendererCore {
     if (q.bloom) {
       this.post = new PostFx(this.renderer, q.samples, new THREE.ShaderMaterial({
         ...FinishShader, uniforms: THREE.UniformsUtils.clone(FinishShader.uniforms), depthTest: false, depthWrite: false, toneMapped: false,
-      }));
+      }), q.deep);
+      this.post.finish.uniforms.uDeep.value = q.deep ? 1 : 0;
       this.post.finish.uniforms.uGlow.value = q.bloomStrength;
     }
     this.applyScale();
     this.onQuality?.(q);
+  }
+
+  /** One picture, with those it needs drawn first. Where everything stands is worked out once for all of them. */
+  private draw(lamps?: HazeLamp[]): void {
+    this.scene.updateMatrixWorld();
+    this.scene.matrixWorldAutoUpdate = false;
+    drawPasses(this.renderer, this.scene, this.camera);
+    if (this.post) this.post.render(this.scene, this.camera, lamps);
+    else this.renderer.render(this.scene, this.camera);
+    this.scene.matrixWorldAutoUpdate = true;
   }
 
   /**
@@ -188,8 +214,7 @@ export class RendererCore {
     });
     const layers = this.camera.layers.mask;
     this.camera.layers.enable(1);
-    if (this.post) this.post.render(this.scene, this.camera);
-    else this.renderer.render(this.scene, this.camera);
+    this.draw();
     this.camera.layers.mask = layers;
     for (const [o, visible, culled] of seen) { o.visible = visible; o.frustumCulled = culled; }
   }
@@ -197,6 +222,9 @@ export class RendererCore {
   get quality(): QualityPreset {
     return this.preset;
   }
+
+  /** What lights the air, how thick that air is, and the height it lies on. */
+  readonly haze = { lamps: [] as HazeLamp[], thick: 0, ground: 0 };
 
   /** How much of the night grade to use. */
   night = 1;
@@ -218,8 +246,10 @@ export class RendererCore {
         // The chase car fills the lower middle; from the bonnet only the car's own nose stays sharp.
         if (motion.chase) u.uCar.value.set(.5, .27, .25, .30); else u.uCar.value.set(.5, 0, .5, .24);
       }
-      this.post.render(this.scene, this.camera);
-    } else this.renderer.render(this.scene, this.camera);
+      const deep = this.post.depth?.uniforms;
+      if (deep) { deep.uTime.value = (deep.uTime.value + dt) % 3600; deep.uHaze.value = this.haze.thick; deep.uGround.value = this.haze.ground; }
+    }
+    this.draw(this.haze.thick > 0 ? this.haze.lamps : undefined);
   }
 
   /** Trade resolution for an even frame rate. */

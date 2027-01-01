@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeAll, makeRadialGlow, wornPaint } from './roadkit';
 import { graffitiSheet } from './shopGlass';
 import { hallUniforms } from './arena/hall';
-import { Crowd, loadCrowdModels, type CrowdModels, type Spectator } from './Crowd';
+import { Crowd, type Show, type Spectator } from './Crowd';
+import { Figure, loadPeople, peopleLight, type PeopleModels } from './People';
 
 type Point = [number, number, number];
 const up = new THREE.Vector3(0, 1, 0);
@@ -290,16 +291,14 @@ function gridBoxes(root: THREE.Group) {
   root.add(new THREE.Mesh(mergeAll(boxes)!, wornPaint(0xd6d1c8)));
 }
 
-/** The starter: a figure from the crowd set in race kit, holding the flag above her head. */
+/** Which of the people starts the races. */
+const STARTER = 10;
+
+/** The starter: one of the crew, one arm up with the flag and the other hand on the hip. */
 function flagMarshal() {
-  const person = new THREE.Group();
-  const clothing = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.62,transparent:true});
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.013,.015,1.1,7), clothing.clone());
-  (pole.material as THREE.MeshStandardMaterial).vertexColors = false;
-  (pole.material as THREE.MeshStandardMaterial).color.setHex(0xd9d6d8);
-  pole.position.set(.315,2.36,0);
-  pole.rotation.z = .19;
-  person.add(pole);
+  const person = new THREE.Group(), flying = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.011,.013,1.25,8), new THREE.MeshStandardMaterial({ color: 0xd9d6d8, roughness: .4, metalness: .5, alphaHash: true }));
+  pole.position.y = .42;
   const checker = artwork(512,320,ctx => {
     for (let x = 0; x < 8; x++) for (let y = 0; y < 5; y++) {
       ctx.fillStyle = (x+y)%2 ? '#120e19' : '#e6dcdd';
@@ -307,34 +306,33 @@ function flagMarshal() {
     }
   });
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.04,.65,20,6),
-    new THREE.MeshBasicMaterial({map:checker, side:THREE.DoubleSide, transparent:true, color:0xb4b0b6}));
-  flag.position.set(-.32,2.51,0);
-  flag.rotation.z = .19;
-  person.add(flag);
-  const vertices = flag.geometry.attributes.position;
+    new THREE.MeshBasicMaterial({map:checker, side:THREE.DoubleSide, color:0xb4b0b6, alphaHash:true}));
+  flag.position.set(-.52,.70,0);
+  flying.add(pole,flag);
+  person.add(flying);
+  const vertices = flag.geometry.attributes.position, hand = new THREE.Matrix4(), palm = new THREE.Vector3();
+  let figure: Figure | undefined;
   return {
     person,
-    dress(models: CrowdModels) {
-      const body = models.geometry('starter',0).clone(), region = body.attributes.color;
-      const rgb = new Float32Array(region.count*3);
-      const kit = [0xe3ac86,0x141219,0x0f0d14,0x1a0f0c,0xe9e6e4,0,0,0xc61f3b].map(c => new THREE.Color(c));
-      const c = new THREE.Color(), p = body.attributes.position;
-      for (let i = 0; i < region.count; i++) {
-        const r = Math.floor(region.getX(i)*8);
-        c.copy(kit[r]);
-        // Red bands across the jacket and a red waistband.
-        const y = p.getY(i);
-        if (r === 1 && (Math.abs(y-1.335) < .035 || y < 1.02)) c.setHex(0xc61f3b);
-        c.multiplyScalar(.35+.65*region.getY(i)).toArray(rgb,i*3);
-      }
-      body.setAttribute('color',new THREE.BufferAttribute(rgb,3));
-      const mesh = new THREE.Mesh(body,clothing);
-      mesh.rotation.y = Math.PI;
-      mesh.castShadow = true;
-      person.add(mesh);
+    dress(models: PeopleModels, hall: boolean) {
+      figure = new Figure(models,STARTER,0,'flag',{ hall });
+      // Facing the cars.
+      figure.mesh.rotation.y = Math.PI;
+      person.add(figure.mesh);
     },
-    wave(time: number, opacity: number) {
-      flag.material.opacity = clothing.opacity = (pole.material as THREE.Material).opacity = opacity;
+    wave(time: number, dt: number, keen: number, here: number) {
+      pole.material.opacity = flag.material.opacity = here;
+      if (figure) {
+        figure.fade = here;
+        // Eight pairs of headlights point at whoever stands here.
+        figure.light = 1.55-.55*peopleLight.uDay.value;
+        figure.update(dt,keen);
+        const e = figure.hand(hand).elements;
+        // The pole stands in the closed hand and leans with the arm.
+        palm.set(e[12],e[13]+.05,e[14]);
+        flying.position.set(-palm.x,palm.y,-palm.z);
+        flying.rotation.z = .16+.10*Math.sin(time*2.6);
+      }
       for (let i = 0; i < vertices.count; i++) {
         const t = .5 - vertices.getX(i);
         const y = (flag.geometry.attributes.uv.getY(i) - .5) * .65;
@@ -449,8 +447,7 @@ export class RaceGrid {
   daylight(dark: number, sunDir: THREE.Vector3, sun: THREE.Color, sky: THREE.Color, ground: THREE.Color): void {
     this.neon.color.setScalar(.16 + .84 * dark);
     this.strength = .45 + .55 * dark;
-    if (!this.crowd) return;
-    const day = this.crowd.day;
+    const day = peopleLight;
     day.uDay.value = 1;
     day.uSunDir.value.copy(sunDir);
     day.uSunLight.value.copy(sun).multiplyScalar(1 / Math.PI);
@@ -459,8 +456,7 @@ export class RaceGrid {
   }
   /** Light on the crowd under lamps that are not the city's. */
   lamplight(sky: THREE.Color, ground: THREE.Color): void {
-    const day = this.crowd?.day;
-    if (!day) return;
+    const day = peopleLight;
     day.uDay.value = .6;
     day.uSkyLight.value.copy(sky);
     day.uGroundLight.value.copy(ground);
@@ -468,15 +464,16 @@ export class RaceGrid {
   private strength = 1;
 
   /** Bring on the people. The grid works without them if the models fail to load. */
-  async populate(scene: THREE.Scene, people: Spectator[]): Promise<void> {
-    const models = await loadCrowdModels();
-    this.marshal.dress(models);
-    this.crowd = new Crowd(models,people);
-    scene.add(this.crowd.mesh);
+  async populate(scene: THREE.Scene, people: Spectator[], flat = true): Promise<void> {
+    const models = await loadPeople();
+    this.marshal.dress(models,this.indoors);
+    this.crowd = new Crowd(models,people,{ hall: this.indoors, flat });
+    scene.add(this.crowd.group);
   }
 
   /** `indoors` fits the gate under a ceiling and leaves out the barriers, for a track that has its own. */
-  constructor(scene: THREE.Scene, start: THREE.Vector3, yaw: number, indoors = false) {
+  constructor(scene: THREE.Scene, start: THREE.Vector3, yaw: number, private readonly indoors = false) {
+    peopleLight.uDay.value = 0;
     const root = new THREE.Group();
     root.name = 'race_grid';
     root.position.copy(start);
@@ -496,11 +493,12 @@ export class RaceGrid {
     this.update(0,8,start);
   }
 
-  update(dt: number, countdown: number, eye: THREE.Vector3) {
+  /** `show` is what the player is doing, for the people who came to see it. */
+  update(dt: number, countdown: number, eye: THREE.Vector3, show?: Show) {
     this.clock += dt;
     const time = this.clock;
     // The noise builds with the lights and settles once the field has gone.
-    this.crowd?.update(dt,eye,countdown > 3 ? .5 : countdown > -9 ? 1 : .62);
+    this.crowd?.update(dt,eye,countdown > 3 ? .5 : countdown > -9 ? 1.15 : .62,show);
     this.lamps.forEach((material,i) => {
       if (countdown > 3) material.color.setRGB(2,.001,.004);
       else if (countdown <= 0 && countdown > -5) material.color.setRGB(.05,4,.58);
@@ -513,7 +511,7 @@ export class RaceGrid {
     this.marshal.person.visible = exit < 1;
     this.marshal.person.position.set(2.55,.022+.043*Math.abs(Math.sin(exit*8)),6-retreat*1.5);
     this.marshal.person.rotation.y = exit * -Math.PI/2;
-    this.marshal.wave(time,1-exit);
+    this.marshal.wave(time,dt,countdown > 3 ? .8 : 0,1-exit);
     this.smoke(time,countdown,this.strength);
   }
 }

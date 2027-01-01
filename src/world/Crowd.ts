@@ -1,181 +1,168 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { seeded } from './cityTextures';
+import { CLIPS, MEN, PEOPLE, clipOf, peopleLight, peopleUniforms, peopleWatch, poseGLSL, shadeGLSL, type Clip, type PeopleModels } from './People';
 
 export interface Spectator { x: number; y: number; z: number; yaw: number; /** 0 calm to 1 wild. */ mood: number }
 
-const POSES = ['filmHigh', 'filmTwo', 'cheer', 'fist', 'crossed', 'clap', 'hooded', 'womanFilm', 'womanCheer', 'womanWatch'] as const;
-const WILD = [0, 1, 2, 3, 5, 7, 8], CALM = [1, 4, 6, 7, 9, 5];
-const SKIN = [0xf0c4a0, 0xe5b088, 0xd69c72, 0xb97b52, 0x8c5a3a, 0x5f3b28];
-const TOP = [0x0e0f13, 0x15171e, 0x1d2230, 0x262626, 0x3a3d44, 0x5b1620, 0x7e1c22, 0x173a63, 0x2b3a2c, 0x8a8a8a, 0xbdb8ae, 0x4a3a2c, 0x35204a, 0xa85a1c];
-const BOTTOM = [0x10131c, 0x182238, 0x1f2a44, 0x0c0c0e, 0x2a2724, 0x39352e];
-const HAIR = [0x0b0908, 0x130e0b, 0x1f140d, 0x2f1c10, 0x5a3818, 0x8a6a3a];
-const NEAR = 15;
+/** What the player is doing that is worth watching. */
+export interface Show { x: number; y: number; z: number; /** 0 to 1: revving, sliding, flames, sheer speed. */ thrill: number }
 
-export interface CrowdModels { geometry(name: string, level: 0 | 1): THREE.BufferGeometry }
-
-let pending: Promise<CrowdModels> | undefined;
-export function loadCrowdModels(): Promise<CrowdModels> {
-  return pending ??= (async () => {
-    const draco = new DRACOLoader().setDecoderPath('draco/');
-    const { scene } = await new GLTFLoader().setDRACOLoader(draco).loadAsync('models/crowd.glb');
-    draco.dispose();
-    const found = new Map<string, THREE.BufferGeometry>();
-    const c = new THREE.Color();
-    scene.traverse(o => {
-      if (!(o as THREE.Mesh).isMesh) return;
-      const g = (o as THREE.Mesh).geometry, from = g.attributes.color, data = new Float32Array(from.count * 3);
-      // The file stores the garment index and occlusion as a linear colour; undo that curve.
-      for (let i = 0; i < from.count; i++) {
-        c.setRGB(from.getX(i), from.getY(i), 0).convertLinearToSRGB();
-        data[i * 3] = (Math.floor(c.r * 8) + .5) / 8;
-        data[i * 3 + 1] = c.g;
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(data, 3));
-      found.set(o.name, g);
-    });
-    return { geometry(name, level) {
-      const g = found.get(`${name}_LOD${level}`);
-      if (!g) throw new Error(`crowd.glb has no ${name} at level ${level}`);
-      return g;
-    } };
-  })();
-}
+const WATCHING: Clip[] = ['idle', 'idle', 'look', 'text', 'film', 'film', 'high'];
+const WILD: Clip[] = ['cheer', 'cheer', 'arms', 'arms', 'dance', 'clap', 'wave', 'film', 'high'];
+const DYES = [0x15171e, 0x202632, 0x5b1620, 0x173a63, 0x2b3a2c, 0x8a8a8a, 0xbdb8ae, 0x4a3a2c, 0x35204a, 0x96541f, 0x0f5f63];
+/** Whole bodies up to here, then a quarter of the detail, and beyond that little more than an outline. */
+const NEAR = [11, 42];
+const WIDE = 1024;
 
 /**
- * Every spectator on the lap in one draw. Clothes and colouring come from a
- * small lookup texture, poses and detail levels from the batch.
+ * Every spectator on the lap in one draw: sixteen people, each in three levels of detail, moved by
+ * recorded motion in the vertex shader. They watch the player go by, and what the player does gets them going.
  */
 export class Crowd {
   readonly mesh: THREE.BatchedMesh;
-  private readonly ids: { near: number; far: number }[];
+  readonly group = new THREE.Group();
+  private readonly ids: number[][];
   private readonly level: Uint8Array;
-  private readonly pose: number[];
+  private readonly body: number[];
+  /** Three rows for each person: who and what they do, when and how, and the colour of their clothes. */
+  private readonly notes = new Float32Array(WIDE * 3 * 4);
+  private readonly picture: THREE.DataTexture;
+  private readonly calm: number[];
+  private readonly wild: number[];
+  private readonly nerve: Float32Array;
+  private readonly heat: Float32Array;
+  private readonly busy = new Set<number>();
   private wait = 0;
-  /** Daylight on the crowd. The defaults leave the night street as it is. */
-  readonly day = {
-    uDay: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunLight: { value: new THREE.Color(0, 0, 0) },
-    uSkyLight: { value: new THREE.Color(0, 0, 0) }, uGroundLight: { value: new THREE.Color(0, 0, 0) },
-  };
-  private readonly uniforms = {
-    uTime: { value: 0 }, uHype: { value: .5 }, uLook: { value: null as THREE.DataTexture | null },
-  };
+  private hype = .5;
 
-  constructor(models: CrowdModels, private readonly people: Spectator[]) {
-    const rng = seeded(4242);
-    const pick = <T,>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
-    const shapes = POSES.map(p => [models.geometry(p, 0), models.geometry(p, 1)]);
-    const vertices = shapes.flat().reduce((n, g) => n + g.attributes.position.count, 0);
-    const indices = shapes.flat().reduce((n, g) => n + g.index!.count, 0);
-    const mesh = this.mesh = new THREE.BatchedMesh(people.length, vertices, indices, this.material());
+  constructor(models: PeopleModels, private readonly people: Spectator[], options: { hall?: boolean; flat?: boolean } = {}) {
+    if (people.length > WIDE) people.length = WIDE;
+    const rng = seeded(4242), pick = <T,>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
+    const shapes = Array.from({ length: PEOPLE }, (_, p) => ([0, 1, 2] as const).map(level => models.geometry(p, level)));
+    const vertices = shapes.flat().reduce((n, g) => n + g.attributes.position.count, 0), indices = shapes.flat().reduce((n, g) => n + g.index!.count, 0);
+    this.picture = new THREE.DataTexture(this.notes, WIDE, 3, THREE.RGBAFormat, THREE.FloatType);
+    const mesh = this.mesh = new THREE.BatchedMesh(people.length, vertices, indices, this.material(models, !!options.hall));
     mesh.name = 'crowd';
     mesh.sortObjects = false;
-    this.ids = shapes.map(([near, far]) => ({ near: mesh.addGeometry(near), far: mesh.addGeometry(far) }));
-    this.level = new Uint8Array(people.length).fill(1);
-
-    const look = new Uint8Array(1024 * 4 * 4);
-    const paint = (row: number, i: number, hex: number, gain: number, alpha: number) => {
-      const c = new THREE.Color(hex), at = (row * 1024 + i) * 4;
-      look[at] = Math.min(255, c.r * gain * 255); look[at + 1] = Math.min(255, c.g * gain * 255); look[at + 2] = Math.min(255, c.b * gain * 255); look[at + 3] = alpha * 255;
-    };
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    this.pose = people.map((p, i) => {
-      const pose = pick(rng() < p.mood ? WILD : CALM);
-      mesh.addInstance(this.ids[pose].far);
-      const s = .94 + rng() * .1;
-      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw + (rng() - .5) * .5), new THREE.Vector3(s, s, s)));
-      paint(0, i, pick(SKIN), .9, rng());
-      paint(1, i, pick(TOP), .8 + rng() * .5, rng());
-      paint(2, i, pick(BOTTOM), .8 + rng() * .5, p.mood);
-      paint(3, i, pick(HAIR), 1, rng());
-      return pose;
+    this.ids = shapes.map(levels => levels.map(g => mesh.addGeometry(g)));
+    this.level = new Uint8Array(people.length).fill(2);
+    this.nerve = new Float32Array(people.length); this.heat = new Float32Array(people.length);
+    this.calm = []; this.wild = [];
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), size = new THREE.Vector3(), at = new THREE.Vector3(), dye = new THREE.Color();
+    const shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.15, .95).rotateX(-Math.PI / 2), shadow(), people.length);
+    this.body = people.map((p, i) => {
+      // Two men to every woman, and nobody next to their own double.
+      let who = 0; const taken = people.slice(Math.max(0, i - 3), i).map((_, k) => this.noted(Math.max(0, i - 3) + k));
+      for (let t = 0; t < 8; t++) { who = rng() < .6 ? Math.floor(rng() * MEN) : MEN + Math.floor(rng() * (PEOPLE - MEN)); if (!taken.includes(who)) break; }
+      mesh.addInstance(this.ids[who][2]);
+      const s = .95 + rng() * .09;
+      q.setFromAxisAngle(up, p.yaw + (rng() - .5) * .5);
+      mesh.setMatrixAt(i, m.compose(at.set(p.x, p.y, p.z), q, size.set(s * (.96 + rng() * .1), s, s)));
+      shade.setMatrixAt(i, m.compose(at.set(p.x, p.y + .022, p.z), q, size.setScalar(1)));
+      this.calm.push(clipOf(pick(WATCHING))); this.wild.push(clipOf(pick(WILD)));
+      // How much it takes before this one joins in.
+      this.nerve[i] = .25 + rng() * .8 - p.mood * .35;
+      dye.set(pick(DYES));
+      this.notes.set([who, this.calm[i], this.calm[i], 0], i * 4);
+      this.notes.set([rng(), .85 + rng() * .3, p.mood, 2], (WIDE + i) * 4);
+      this.notes.set([dye.r, dye.g, dye.b, rng() < .45 ? 0 : .55 + rng() * .35], (WIDE * 2 + i) * 4);
+      return who;
     });
-    const texture = new THREE.DataTexture(look, 1024, 4);
-    texture.needsUpdate = true;
-    this.uniforms.uLook.value = texture;
+    this.picture.needsUpdate = true;
+    this.group.add(mesh);
+    shade.computeBoundingSphere();
+    shade.name = 'crowd_shade';
+    if (options.flat) this.group.add(shade);
   }
 
-  /** `hype` runs from 0 to 1 and drives how hard everyone jumps and waves. */
-  update(dt: number, eye: THREE.Vector3, hype: number): void {
-    this.uniforms.uTime.value += dt;
-    this.uniforms.uHype.value += (hype - this.uniforms.uHype.value) * Math.min(1, dt * 2);
+  private noted(i: number): number { return this.notes[i * 4]; }
+
+  /** `hype` runs from 0 to 1 for the race as a whole; `show` is what the player is up to. */
+  update(dt: number, eye: THREE.Vector3, hype: number, show?: Show): void {
+    peopleWatch.uTime.value += dt;
+    this.hype += (hype - this.hype) * Math.min(1, dt * 2);
+    if (show) peopleWatch.uFocus.value.set(show.x, show.y + .9, show.z);
+    const { notes } = this;
+    // Whoever is going over from one thing to another.
+    for (const i of this.busy) {
+      const o = i * 4, w = Math.min(1, notes[o + 3] + dt * 2.6);
+      notes[o + 3] = w;
+      if (w === 1) { notes[o + 1] = notes[o + 2]; notes[o + 3] = 0; this.busy.delete(i); }
+    }
+    if (this.busy.size) this.picture.needsUpdate = true;
     if ((this.wait -= dt) > 0) return;
+    const gone = .15 - this.wait;
     this.wait = .15;
     this.people.forEach((p, i) => {
-      const d = Math.hypot(p.x - eye.x, p.z - eye.z);
-      const level = d < NEAR + (this.level[i] ? 0 : 2) ? 0 : 1;
-      if (level === this.level[i]) return;
-      this.level[i] = level;
-      this.mesh.setGeometryIdAt(i, this.ids[this.pose[i]][level ? 'far' : 'near']);
+      const d = Math.hypot(p.x - eye.x, p.z - eye.z), now = this.level[i];
+      const level = d < NEAR[0] + (now === 0 ? 1.5 : 0) ? 0 : d < NEAR[1] + (now < 2 ? 4 : 0) ? 1 : 2;
+      if (level !== now) {
+        this.level[i] = level;
+        this.mesh.setGeometryIdAt(i, this.ids[this.body[i]][level]);
+        notes[(WIDE + i) * 4 + 3] = level; this.picture.needsUpdate = true;
+      }
+      if (!show) return;
+      // The closer it happens, the more it does to you. It takes a while to calm down again.
+      const near = Math.hypot(p.x - show.x, p.z - show.z), feel = this.hype * .55 + show.thrill * Math.max(0, 1 - near / 48) * 1.1;
+      this.heat[i] = feel > this.heat[i] ? this.heat[i] + (feel - this.heat[i]) * Math.min(1, gone * 5) : this.heat[i] + (feel - this.heat[i]) * Math.min(1, gone * .45);
+      const o = i * 4, excited = notes[o + 2] === this.wild[i] && this.wild[i] !== this.calm[i];
+      const want = this.heat[i] > this.nerve[i] + (excited ? -.1 : .06) ? this.wild[i] : this.calm[i];
+      if (want !== notes[o + 2] && !this.busy.has(i)) { notes[o + 1] = notes[o + 2]; notes[o + 2] = want; notes[o + 3] = 0; this.busy.add(i); }
     });
   }
 
-  private material(): THREE.ShaderMaterial {
+  private material(models: PeopleModels, hall: boolean): THREE.ShaderMaterial {
+    this.picture.needsUpdate = true;
+    const arms = clipOf('arms'), still = `a == ${clipOf('text')}`;
     return new THREE.ShaderMaterial({
-      fog: true,
-      uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), this.uniforms, this.day),
+      fog: true, side: THREE.DoubleSide,
+      uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), peopleUniforms(models), { uNotes: { value: this.picture } }),
       vertexShader: `
         #include <common>
         #include <batching_pars_vertex>
         #include <fog_pars_vertex>
-        attribute vec3 color;
-        uniform sampler2D uLook; uniform float uTime, uHype;
-        varying vec3 vTint, vN, vWorld, vLocal, vAhead; varying vec3 vMisc;
+        ${poseGLSL(models)}
+        uniform sampler2D uNotes;
+        varying vec2 vUv; varying vec3 vN, vWorld, vAhead; varying float vTall; flat varying vec4 vDye; flat varying vec2 vWho;
         void main() {
           #include <batching_vertex>
-          float who = getIndirectIndex(gl_DrawID);
-          int id = int(who + .5), region = int(floor(color.r * 8.));
-          vec4 skin = texelFetch(uLook, ivec2(id, 0), 0), top = texelFetch(uLook, ivec2(id, 1), 0),
-               bottom = texelFetch(uLook, ivec2(id, 2), 0), hair = texelFetch(uLook, ivec2(id, 3), 0);
-          float phase = skin.a * 6.283, mood = bottom.a;
-          vTint = region == 0 ? skin.rgb : region == 1 ? top.rgb : region == 2 ? bottom.rgb : region == 3 ? hair.rgb
-            : region == 4 ? vec3(hair.a > .5 ? .42 : .03) : region == 5 ? vec3(.012) : region == 6 ? vec3(1.) : vec3(.7);
-          vMisc = vec3(float(region), color.g, top.a);
-          vec3 at = position;
-          vLocal = at;
-          // Weight shifting from foot to foot, jumping, and arms that pump when the noise builds.
-          float beat = uTime * (3.4 + skin.a * 1.4) + phase, lively = mood * uHype;
-          float high = smoothstep(.2, 1.5, at.y), arms = smoothstep(1.42, 1.85, at.y) * smoothstep(.10, .26, abs(at.x));
-          at.x += sin(uTime * .9 + phase) * .035 * high + sin(beat * .5) * .03 * lively * high;
-          at.y += max(0., sin(beat)) * .085 * lively;
-          at.z += (sin(beat) * .13 * lively + sin(uTime * 1.3 + phase * 2.) * .012) * arms;
-          at.y += sin(beat + .6) * .055 * lively * arms;
-          vec4 world = modelMatrix * batchingMatrix * vec4(at, 1.);
-          vWorld = world.xyz;
-          vN = mat3(modelMatrix) * mat3(batchingMatrix) * normal;
-          vAhead = normalize(mat3(modelMatrix) * mat3(batchingMatrix) * vec3(0., 0., 1.));
-          vec4 mvPosition = viewMatrix * world;
-          gl_Position = projectionMatrix * mvPosition;
+          int id = int(getIndirectIndex(gl_DrawID) + .5);
+          vec4 role = texelFetch(uNotes, ivec2(id, 0), 0), way = texelFetch(uNotes, ivec2(id, 1), 0); vDye = texelFetch(uNotes, ivec2(id, 2), 0);
+          int who = int(role.x + .5), a = int(role.y + .5), b = int(role.z + .5), detail = int(way.w + .5);
+          // From afar one of the two will do.
+          if (detail > 1 && role.w > .5) a = b;
+          mat3x4 m = posed(who, a, beat(who, a, way.y, way.x), detail);
+          if (detail < 2 && role.w > .01 && a != b) m = m * (1. - role.w) + posed(who, b, beat(who, b, way.y, way.x), detail) * role.w;
+          vec3 at = vec4(position, 1.) * m, n = vec4(normal, 0.) * m;
+          mat4 place = modelMatrix * batchingMatrix; mat3 turn = mat3(place);
+          if (detail < 2) {
+            vec3 d = (vec4(uFocus, 1.) - place[3]).xyz; vec3 ahead = vec3(dot(d, turn[0]), 0., dot(d, turn[2]));
+            glance(who, joint(who, a, int(fract(beat(who, a, way.y, way.x)) * ${models.frames}.), 5), ahead, (${still} ? .0 : .85) * smoothstep(75., 45., length(d)), at, n);
+          }
+          // Those with both arms up cannot keep their feet still.
+          at.y += max(0., sin(uTime * (7.4 + way.x * 1.6) + way.x * 20.)) * .075 * way.z * float(b == ${arms}) * (a == b ? 1. : role.w);
+          vUv = uv; vTall = at.y; vWho = vec2(float(who), way.x);
+          vec4 world = place * vec4(at, 1.); vWorld = world.xyz; vN = turn * n; vAhead = normalize(turn[2]);
+          vec4 mvPosition = viewMatrix * world; gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
       fragmentShader: `
         #include <common>
         #include <fog_pars_fragment>
-        uniform float uTime, uDay; uniform vec3 uSunDir, uSunLight, uSkyLight, uGroundLight;
-        varying vec3 vTint, vN, vWorld, vLocal, vAhead; varying vec3 vMisc;
+        ${shadeGLSL(hall)}
+        varying vec2 vUv; varying vec3 vN, vWorld, vAhead; varying float vTall; flat varying vec4 vDye; flat varying vec2 vWho;
         void main() {
-          vec3 n = normalize(vN), eye = normalize(cameraPosition - vWorld);
-          float ao = vMisc.y, back = dot(n, -vAhead), rim = pow(1. - max(dot(n, eye), 0.), 3.);
-          vec3 base = vTint;
-          // A chest print on some shirts.
-          if (vMisc.x > .5 && vMisc.x < 1.5 && vMisc.z > .52) {
-            float print = step(abs(vLocal.x), .085) * step(abs(vLocal.y - 1.29), .045) * step(.06, vLocal.z);
-            base = mix(base, vec3(.62) * (vMisc.z > .8 ? vec3(1., .12, .14) : vec3(1.)), print * .8);
-          }
-          // Shop windows behind, street lamps above, neon and headlights in front.
-          vec3 light = vec3(.030, .038, .075) * (.65 + .35 * n.y);
-          light += vec3(1., .60, .30) * (max(back, 0.) * .34 + rim * smoothstep(-.35, .5, back) * .95);
-          light += vec3(1., .66, .38) * pow(max(n.y * .75 + .25, 0.), 1.5) * .30;
-          float side = fract(vWorld.z * .031);
-          vec3 neon = mix(vec3(1., .10, .52), vec3(.20, .42, 1.), smoothstep(.35, .65, side));
-          light += neon * max(-back, 0.) * .20 * (1.25 - .45 * smoothstep(.2, 1.7, vLocal.y));
-          vec3 open = uSunLight * max(dot(n, uSunDir), 0.) + mix(uGroundLight, uSkyLight, n.y * .5 + .5);
-          vec3 lit = base * mix(light, open, uDay) * mix(.22, 1., ao);
-          if (vMisc.x > 5.5 && vMisc.x < 6.5) {
-            // Screens glow; now and then a flash goes off.
-            float shot = step(.988, fract(sin(floor(uTime * 7. + vMisc.z * 40.) * 12.9898 + vMisc.z * 78.233) * 43758.5453));
-            lit = vec3(.72, .86, 1.) * (dot(n, vAhead) > .4 ? .8 + shot * 26. : 1.5) * mix(1., .35, uDay);
+          vec3 n = normalize(vN) * (gl_FrontFacing ? 1. : -1.), eye = normalize(cameraPosition - vWorld), lit;
+          if (vUv.x > 1.) {
+            // A phone: dark, with the road on its screen, and now and then a flash.
+            float shot = step(.988, fract(sin(floor(uTime * 7. + vWho.y * 40.) * 12.9898 + vWho.y * 78.233) * 43758.5453));
+            vec2 s = (vUv - vec2(1.5, .5)) / vec2(.2, .9) + .5; float screen = step(vUv.x, 1.72);
+            vec3 picture = mix(vec3(.10, .13, .20), vec3(.95, .55, .30), smoothstep(.30, .42, s.y) * smoothstep(.62, .46, s.y)) + vec3(.35, .6, 1.) * smoothstep(.55, .9, s.y) * .5;
+            lit = mix(vec3(.012), picture * (gl_FrontFacing ? 1.1 : .0), screen) + vec3(1., .95, .9) * shot * (1. - screen) * max(0., dot(n, vAhead)) * 30.;
+            lit *= mix(1., .45, uDay);
+          } else {
+            vec4 c = wornAt(vUv, vWho.x, vDye.rgb, vDye.a); if (c.a < .45) discard;
+            lit = litPerson(c.rgb, n, vWorld, eye, vAhead, vTall, .88 + .24 * vWho.y);
           }
           gl_FragColor = vec4(lit, 1.);
           #include <tonemapping_fragment>
@@ -185,3 +172,16 @@ export class Crowd {
     });
   }
 }
+
+/** The soft dark place under a pair of shoes. */
+function shadow(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, uniforms: { uDay: peopleLight.uDay },
+    vertexShader: `varying vec2 vAt; varying float vFar; void main() { vAt = uv * 2. - 1.; vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.); vFar = -v.z; gl_Position = projectionMatrix * v; }`,
+    fragmentShader: `varying vec2 vAt; varying float vFar; void main() {
+      float feet = exp(-dot((abs(vAt) - vec2(.20, 0.)) * vec2(4.2, 3.2), (abs(vAt) - vec2(.20, 0.)) * vec2(4.2, 3.2))), wide = pow(max(0., 1. - dot(vAt, vAt)), 2.);
+      gl_FragColor = vec4(0., 0., 0., (feet * .6 + wide * .34) * smoothstep(70., 35., vFar)); }`,
+  });
+}
+
+export { CLIPS };

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { DepthFx, type HazeLamp } from './DepthFx';
 
 const LEVELS = 6;
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -14,9 +15,17 @@ export class PostFx {
   private readonly quad = new FullScreenQuad();
   private readonly down: THREE.ShaderMaterial;
   private readonly up: THREE.ShaderMaterial;
+  /** Shading and haze from the depth of the picture, where the quality setting pays for it. */
+  readonly depth?: DepthFx;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, samples: number, readonly finish: THREE.ShaderMaterial) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, samples: number, readonly finish: THREE.ShaderMaterial, deep = false) {
     this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
+    if (deep) {
+      this.scene.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+      this.depth = new DepthFx(this.scene.depthTexture);
+      finish.uniforms.tShade.value = this.depth.shade;
+      finish.uniforms.tHaze.value = this.depth.haze;
+    }
     for (let i = 0; i < LEVELS; i++) this.mips.push(new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
     const base = { vertexShader, depthTest: false, depthWrite: false, toneMapped: false };
     this.down = new THREE.ShaderMaterial({
@@ -61,14 +70,16 @@ export class PostFx {
   setSize(width: number, height: number): void {
     const w = Math.max(2, Math.round(width)), h = Math.max(2, Math.round(height));
     this.scene.setSize(w, h);
+    this.depth?.setSize(w, h);
     this.mips.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
   }
 
-  render(scene: THREE.Scene, camera: THREE.Camera): void {
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, lamps: readonly HazeLamp[] = []): void {
     const r = this.renderer, clear = r.autoClear;
     r.setRenderTarget(this.scene);
     r.render(scene, camera);
     r.autoClear = false;
+    if (this.depth) { this.depth.aim(camera, lamps); this.depth.render(r, this.quad); this.finish.uniforms.uHaze.value = this.depth.hazy ? 1 : 0; }
     // ---- glow: shrink six times, then add each level back into the one above
     this.quad.material = this.down;
     let from: THREE.WebGLRenderTarget = this.scene;
@@ -95,7 +106,9 @@ export class PostFx {
   }
 
   dispose(): void {
+    this.scene.depthTexture?.dispose();
     this.scene.dispose();
+    this.depth?.dispose();
     this.mips.forEach(t => t.dispose());
     this.down.dispose();
     this.up.dispose();

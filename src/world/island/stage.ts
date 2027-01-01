@@ -80,6 +80,25 @@ class IslandWalls implements CollisionWorld {
     }
     return hit;
   }
+
+  /** Trunks, houses and hillsides. A rail is low enough to look over, and a pole too thin to matter. */
+  sight(ax: number, az: number, bx: number, bz: number): number {
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    let free = 1;
+    if (l2 < 1e-6) return free;
+    for (let i = Math.floor((Math.min(ax, bx) - 4) / 16); i <= Math.floor((Math.max(ax, bx) + 4) / 16); i++) {
+      for (let j = Math.floor((Math.min(az, bz) - 4) / 16); j <= Math.floor((Math.max(az, bz) + 4) / 16); j++) {
+        for (const p of this.posts.get(this.key(i, j)) ?? []) {
+          if (p.r < .28) continue;
+          // Where the line first comes within the trunk's reach.
+          const fx = ax - p.x, fz = az - p.z, r = p.r + .15, half = fx * dx + fz * dz, c = fx * fx + fz * fz - r * r, d = half * half - l2 * c;
+          if (c <= 0 || d <= 0 || half >= 0) continue;
+          free = Math.min(free, Math.max(0, (-half - Math.sqrt(d)) / l2));
+        }
+      }
+    }
+    return free;
+  }
 }
 
 /** The island's lap in the form the race code reads. Building it also puts the cars on the island's ground. */

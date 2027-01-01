@@ -2,7 +2,7 @@ import { live } from '../config/tuning';
 import { clamp01 } from '../util/math';
 import { READY, type RaceEvent } from '../core/Race';
 import type { CarSpec } from '../car/specs';
-import { Chart, pathOf, type ChartFacts } from './Chart';
+import { Chart, GO, pathOf, type ChartFacts } from './Chart';
 import './hud.css';
 
 export interface RaceView {
@@ -15,6 +15,11 @@ export interface RaceView {
   finished: boolean;
   manual: boolean;
   route: { x: number; z: number; /** Height, where the track has any. */ y?: number }[];
+  /** The road from the player to the next checkpoint, in driving order. */
+  ahead: { x: number; z: number; y?: number }[];
+  /** What waits at the end of it. Nothing in free drive. */
+  gate?: string;
+  wrongWay: boolean;
   /** A second way round part of the lap. */
   branch?: { x: number; y?: number; z: number }[];
   /** The bend coming up, for maps with a co-driver. Side 1 is left. */
@@ -153,6 +158,19 @@ function drawRoute(ctx: CanvasRenderingContext2D, race: RaceView, speed: number)
   const path = pathOf(race.route, race.mode !== 'sprint');
   line(path, '#060914', 11);
   line(path, '#e3ebf3', 5.5);
+  // The way to go, and where it leads.
+  const { ahead } = race, end = ahead[ahead.length - 1], spot = (p: { x: number; z: number }) => ({ x: (-cos * (p.x - player.x) + sin * (p.z - player.z)) * scale, y: (-sin * (p.x - player.x) - cos * (p.z - player.z)) * scale });
+  if (end) {
+    const go = new Path2D();
+    for (const p of ahead) go.lineTo(p.x, p.z);
+    line(go, GO, 5.5);
+    if (Math.hypot(ahead[0].x - player.x, ahead[0].z - player.z) > 16) {
+      // Off the road: the short way back to it.
+      const back = new Path2D(), to = ahead[Math.min(4, ahead.length - 1)];
+      back.moveTo(player.x, player.z); back.lineTo(to.x, to.z);
+      ctx.setLineDash([7 / scale, 8 / scale]); line(back, GO, 3.5); ctx.setLineDash([]);
+    }
+  }
 
   const finish = race.mode !== 'sprint' ? race.route[0] : race.route[race.route.length - 1];
   ctx.beginPath();
@@ -160,17 +178,40 @@ function drawRoute(ctx: CanvasRenderingContext2D, race: RaceView, speed: number)
   ctx.strokeStyle = '#ffcd2e';
   ctx.lineWidth = 3 / scale;
   ctx.stroke();
-  for (const car of race.racers) {
-    if (car.player || race.mode === 'roam') continue;
-    ctx.beginPath();
-    ctx.arc(car.x, car.z, 3.8 / scale, 0, Math.PI * 2);
-    ctx.fillStyle = '#ff4f43';
-    ctx.strokeStyle = '#18090c';
-    ctx.lineWidth = 1.5 / scale;
-    ctx.fill();
-    ctx.stroke();
-  }
   ctx.restore();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // Whatever is beyond the rim is shown on it, in its direction.
+  const onRim = (p: { x: number; y: number }) => {
+    const y = p.y + 19, far = Math.hypot(p.x, y), k = far > 92 ? 92 / far : 1;
+    return { x: p.x * k, y: y * k - 19, out: k < 1 };
+  };
+  if (end && race.gate) {
+    const g = onRim(spot(end));
+    ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = GO; ctx.strokeStyle = '#04150d'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.rect(-5.5, -5.5, 11, 11); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  if (race.mode !== 'roam') {
+    const mine = race.racers.indexOf(player);
+    ctx.font = '700 11px Rajdhani, Arial, sans-serif';
+    for (let i = race.racers.length - 1; i >= 0; i--) {
+      if (i === mine) continue;
+      const at = onRim(spot(race.racers[i]));
+      // Far away only the cars just in front and just behind matter.
+      if (at.out && Math.abs(i - mine) > 1) continue;
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, 6.6, 0, Math.PI * 2);
+      ctx.fillStyle = at.out ? '#7a211c' : '#d92c22';
+      ctx.strokeStyle = at.out ? '#ff8d84' : '#18090c';
+      ctx.lineWidth = 1.5;
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(String(i + 1), at.x, at.y + .8);
+    }
+  }
   ctx.fillStyle = '#22d8ff';
   ctx.strokeStyle = '#001626';
   ctx.lineWidth = 2;
@@ -183,9 +224,8 @@ function drawRoute(ctx: CanvasRenderingContext2D, race: RaceView, speed: number)
   ctx.fill();
   ctx.stroke();
   ctx.font = 'italic bold 13px Arial';
-  ctx.textAlign = 'center';
   ctx.fillStyle = '#fff';
-  ctx.fillText('N', 91 * sin, -15 - 91 * cos);
+  ctx.fillText('N', 91 * sin, -19 - 91 * cos);
   ctx.restore();
 }
 
@@ -238,7 +278,9 @@ export class HUD {
         <div id="hud-outside"></div>
         <div id="hud-debug"></div>
       </div>
-      <canvas class="race-only" id="hud-map" width="420" height="420" aria-label="Route and opponents"></canvas>
+      <button class="race-only" id="hud-find" type="button" tabindex="-1" aria-label="Open the map of the whole track">
+        <canvas id="hud-map" width="420" height="420"></canvas><span><kbd>Tab</kbd> Map</span>
+      </button>
       <div id="hud-instruments">
         <div class="tach">
           ${tachometer(this.dial)}
@@ -277,9 +319,9 @@ export class HUD {
           <h2>Paused</h2>
           <div class="keys">${controls}
             <span><kbd>M</kbd> Transmission</span><span><kbd>Q / E</kbd> Shift down / up</span>
-            <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><span class="race-only"><kbd>Tab</kbd> Full map</span><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
+            <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><button class="race-only" id="hud-plan" type="button" tabindex="-1"><kbd>Tab</kbd> Full map</button><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
             <p class="how">To drift: steer, tap <kbd>Space</kbd> and stay on the gas. Steer in for more angle, steer out for less, and keep the arrow in the green.</p>
-            <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, BedoyaCamilo, Nick Broad, shindedhirendra780, Emmanual Robinson Jr., mk2design, CC BY 4.0</p>
+            <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, BedoyaCamilo, Nick Broad, shindedhirendra780, Emmanual Robinson Jr., mk2design; trees by LOLIPOP and LoneFennec, all CC BY 4.0. People from Microsoft Rocketbox, MIT, &copy; 2020 Microsoft</p>
         </div>
           <div><kbd>Esc</kbd> Resume</div>
         </div>
@@ -289,6 +331,12 @@ export class HUD {
     for (const node of this.root.querySelectorAll('[id]')) this.elements.set(node.id.slice(4), node);
     this.map = this.get<HTMLCanvasElement>('map').getContext('2d')!;
     this.get('debug').hidden = !this.debug;
+    for (const key of ['find', 'plan']) {
+      const button = this.get(key);
+      // A click must not take the keyboard away from the car.
+      button.addEventListener('pointerdown', e => e.preventDefault());
+      button.addEventListener('click', () => this.chart.toggle(true));
+    }
   }
 
   private get<T extends Element = HTMLElement>(key: string): T {

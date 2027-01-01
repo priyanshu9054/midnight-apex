@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { air, outdoors } from './air';
 import { dice } from './dice';
-import { barkTexture, leafTexture } from './foliage';
-import { KEYAKI, KONARA, LONE_SUGI, PINE, SHRUB, SPECIES, SUGI, grow } from './growth';
+import { KEYAKI, KEYAKI_B, KONARA, KONARA_B, LONE_SUGI, OTHER, PINE, PINE_B, SHRUB, SPECIES, SUGI, type Flora, type Model } from './growth';
 import { readGround } from './ground';
 import { CELL, SEA, SIDE, SOUTH, WEST, islandHeight, plain, slopeAt, woods } from './terrain';
 import { roadEdge, type Post } from './stage';
@@ -119,12 +118,13 @@ export class Trees {
   /** For each kind, the full and the thinned trees now in view. */
   private readonly near: { wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh }[][] = [];
   private readonly last = new THREE.Vector3(1e9, 0, 0);
-  private readonly models = Array.from({ length: SPECIES }, (_, k) => grow(k));
+  private readonly models: Model[];
   private readonly uSwap = { value: new THREE.Vector4(1e9, 0, 0, NEAR) };
 
   /** `gardens` are shrubs people have planted. */
-  constructor(renderer: THREE.WebGLRenderer, keepClear: (x: number, z: number) => boolean, gardens: { x: number; y: number; z: number; size: number }[]) {
+  constructor(renderer: THREE.WebGLRenderer, { models, barks, leaves }: Flora, keepClear: (x: number, z: number) => boolean, gardens: { x: number; y: number; z: number; size: number }[]) {
     this.group.name = 'trees';
+    this.models = models;
     const all = plant(keepClear);
     for (const g of gardens) all.push({ ...g, kind: SHRUB, turn: g.x * 7 + g.z, tint: tintOf(SHRUB, g.x, g.z, 1) });
     this.count = all.length;
@@ -133,14 +133,13 @@ export class Trees {
       if (list) list.push(t); else this.cells.set(key, [t]);
       if (t.kind !== SHRUB) this.trunks.push({ x: t.x, z: t.z, r: .34 * t.size });
     }
-    const barks = [0, 1, 2].map(barkTexture);
-    const woods = barks.map(bark => outdoors(new THREE.MeshLambertMaterial({ ...bark, vertexColors: true }), 'bark', shader => {
+    const woods = barks.map(bark => outdoors(new THREE.MeshLambertMaterial({ ...bark, vertexColors: true }), bark.normalMap ? 'bark' : 'bark-flat', shader => {
       shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + sway);
       shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(1.32, .70, uWet);');
     }));
-    const sugi = leafTexture(SUGI), maps = this.models.map((_, k) => k === SUGI || k === LONE_SUGI ? sugi : leafTexture(k));
-    this.models.forEach((model, k) => {
-      const leaf = this.leafMaterial(maps[k]), shape = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: maps[k], alphaTest: .35, side: THREE.DoubleSide });
+    const leafs = leaves.map(map => this.leafMaterial(map)), shapes = leaves.map(map => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: .35, side: THREE.DoubleSide }));
+    models.forEach(model => {
+      const leaf = leafs[model.leaf], shape = shapes[model.leaf];
       this.near.push([model.full, model.light].map((level, l) => {
         const wood = new THREE.InstancedMesh(level.wood, woods[model.bark], MOST[l]), leaves = new THREE.InstancedMesh(level.leaves, leaf, MOST[l]);
         leaves.customDepthMaterial = shape;
@@ -152,7 +151,7 @@ export class Trees {
         return { wood, leaves };
       }));
     });
-    this.group.add(this.distant(all, this.portraits(renderer, maps, barks.map(b => b.map))));
+    this.group.add(this.distant(all, this.portraits(renderer, leaves, barks.map(b => b.map))));
   }
 
   private key(i: number, j: number): number { return (i + 512) * 1024 + j + 512; }
@@ -165,7 +164,7 @@ export class Trees {
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <map_fragment>', `#include <map_fragment>
           // Averaging thins the leaves with distance; put the weight back.
-          vec2 texel = fwidth(vMapUv) * 512.;
+          vec2 texel = fwidth(vMapUv) * vec2(textureSize(map, 0));
           diffuseColor.a = clamp(diffuseColor.a * (1. + .22 * max(0., log2(max(texel.x, texel.y)))), 0., 1.);`)
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vShade * mix(1.32, .86, uWet);')
         .replace('#include <emissivemap_fragment>', foliageLight);
@@ -188,7 +187,7 @@ export class Trees {
       fragmentShader: 'uniform sampler2D map; varying vec3 s; varying vec2 v; void main() { vec4 c = texture2D(map, v); if (c.a < .35) discard; gl_FragColor = vec4(c.rgb * s * 1.32, 1.); }',
     });
     this.models.forEach((model, k) => {
-      const tree = new THREE.Group().add(new THREE.Mesh(model.full.wood, flat(barks[model.bark], 'vec3 color', 'color')), new THREE.Mesh(model.full.leaves, flat(maps[k], 'float shade', 'shade')));
+      const tree = new THREE.Group().add(new THREE.Mesh(model.full.wood, flat(barks[model.bark], 'vec3 color', 'color')), new THREE.Mesh(model.full.leaves, flat(maps[model.leaf], 'float shade', 'shade')));
       const stage = new THREE.Scene().add(tree), camera = new THREE.OrthographicCamera(-model.half, model.half, model.high, -.02, .1, 60);
       camera.position.z = 30;
       for (let view = 0; view < VIEWS; view++) {
@@ -286,9 +285,9 @@ export class Trees {
 /** The leaf colour of one tree: no two quite alike, and now and then one that has turned early. */
 function tintOf(kind: number, x: number, z: number, shade: number): [number, number, number] {
   const a = (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1, luck = Math.abs(a), b = Math.abs((luck * 97.13) % 1);
-  const turned = kind === KEYAKI ? .07 : kind === KONARA ? .035 : 0;
+  const turned = kind === KEYAKI || kind === KEYAKI_B ? .09 : kind === KONARA || kind === KONARA_B ? .035 : 0;
   if (luck < turned) return [shade * (1.9 + b * .9), shade * (.80 + b * .22), shade * .62];
-  const warm = (b - .5) * (kind === SUGI || kind === LONE_SUGI || kind === PINE ? .22 : .40);
+  const warm = (b - .5) * (kind === SUGI || kind === LONE_SUGI || kind === PINE || kind === PINE_B ? .22 : .40);
   return [shade * (1 + warm), shade, shade * (1 - warm * .8)];
 }
 
@@ -300,6 +299,7 @@ function plant(keepClear: (x: number, z: number) => boolean): Tree[] {
     // Pines take over by the sea, and a cedar with nothing round it keeps its lower boughs.
     if (kind < 2 && dune < 1 - THREE.MathUtils.smoothstep(y, SEA + 7, SEA + 24)) kind = PINE;
     if (kind === SUGI && open) kind = LONE_SUGI;
+    if (OTHER[kind] !== undefined && Math.abs(Math.sin(x * 9.1 + z * 4.7)) > .6) kind = OTHER[kind];
     out.push({ x, y: y - .12, z, kind, size, turn, tint: tintOf(kind, x, z, shade) });
   };
   for (let z = SOUTH + 40; z < SOUTH + SIDE * CELL - 40; z += 8.5) for (let x = WEST + 40; x < WEST + SIDE * CELL - 40; x += 8.5) {

@@ -81,7 +81,7 @@ export function paint(width: number, height: number, draw: (c: CanvasRenderingCo
   return t;
 }
 
-/** A surface worked out point by point: its brightness or colour, and the relief that light catches on. Repeats both ways. */
+/** A surface worked out point by point: its brightness or colour, and the relief that light catches on, with its height in the alpha channel. Repeats both ways. */
 export function pressed(W: number, H: number, deep: number, at: (u: number, v: number) => { high: number; tone: number | [number, number, number] }): { map: THREE.DataTexture; normalMap: THREE.DataTexture } {
   const high = new Float32Array(W * H), map = new Uint8Array(W * H * 4), relief = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -89,10 +89,12 @@ export function pressed(W: number, H: number, deep: number, at: (u: number, v: n
     high[i] = p.high;
     map.set([clamp01(r) * 255, clamp01(g) * 255, clamp01(b) * 255, 255], i * 4);
   }
+  let low = Infinity, top = -Infinity;
+  for (const h of high) { low = Math.min(low, h); top = Math.max(top, h); }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const dx = high[y * W + (x + 1) % W] - high[y * W + (x + W - 1) % W], dy = high[((y + 1) % H) * W + x] - high[((y + H - 1) % H) * W + x];
     const nx = -dx * deep * .5, ny = -dy * deep * .5, l = Math.hypot(nx, ny, 1);
-    relief.set([(nx / l * .5 + .5) * 255, (ny / l * .5 + .5) * 255, (1 / l * .5 + .5) * 255, 255], (y * W + x) * 4);
+    relief.set([(nx / l * .5 + .5) * 255, (ny / l * .5 + .5) * 255, (1 / l * .5 + .5) * 255, (high[y * W + x] - low) / (top - low || 1) * 255], (y * W + x) * 4);
   }
   // Both hold plain numbers: the brightness multiplies the colour of each part.
   const finish = (data: Uint8Array) => {

@@ -7,6 +7,7 @@ import { onLand, ship } from './harbor';
 import type { Glows } from './lights';
 import { bends, branch, crossing, island, leaves, length, offRoad, rejoins, sectionAt, sections, spot, warehouse, branchAt, wallAt, zoneAt, step, COUNT, type Section } from './layout';
 import { onDeck } from './road';
+import type { Wall } from '../graffiti';
 
 /** What stands beside the road: lamp posts, fences, stacked containers, cranes and floodlights. */
 
@@ -139,8 +140,8 @@ function toRoad(x: number, z: number): number {
   return Math.sqrt(least);
 }
 
-export function containers(kit: Kit, lamps: Lamps, taken: Taken): { group: THREE.Group; count: number } {
-  const rng = dice(2024), boxes: Box[] = [], tint = () => new THREE.Color(PAINT[Math.floor(rng() * PAINT.length)]);
+export function containers(kit: Kit, lamps: Lamps, taken: Taken, walls: Wall[]): { group: THREE.Group; count: number } {
+  const rng = dice(2024), paint = dice(17), boxes: Box[] = [], tint = () => new THREE.Color(PAINT[Math.floor(rng() * PAINT.length)]);
   const stack = (x: number, z: number, yaw: number, long: boolean, tall: number, base = 0) => {
     for (let k = 0; k < tall; k++) boxes.push({ x: x + (rng() - .5) * .12, y: base + k * LONG.h, z: z + (rng() - .5) * .08, yaw: yaw + (rng() - .5) * .008, long, tint: tint() });
   };
@@ -155,6 +156,7 @@ export function containers(kit: Kit, lamps: Lamps, taken: Taken): { group: THREE
       if (rng() < .1 || !clear(p.x, p.z, yaw, size.l, size.w, 1.9) || !taken.free(p.x, p.z, size.l * .36)) continue;
       const tall = 2 + Math.floor(rng() * 2);
       stack(p.x, p.z, yaw, long, tall);
+      if (long && paint() < .34) { const o = side * (size.w / 2 + .07); walls.push({ x: p.x + Math.cos(p.yaw) * o, y: 1.34, z: p.z - Math.sin(p.yaw) * o, yaw: p.yaw + side * Math.PI / 2, w: size.l, h: 2.5 }); }
       for (const u of [-.3, 0, .3]) { const q = spot(s, aside, size.l * (.5 + u)); taken.add(q.x, q.z, 1.5); }
       next = d + size.l + .5;
     }

@@ -18,6 +18,8 @@ export class Roadside {
   readonly group = new THREE.Group();
   readonly posts: Post[] = [];
   readonly people: Spectator[] = [];
+  /** Every power pole, for what gets strapped to them. */
+  readonly poles: { x: number; y: number; z: number; yaw: number; town: boolean }[] = [];
   private readonly village = new Village();
   private readonly lamps: THREE.MeshStandardMaterial;
   /** Spots for garden shrubs round the houses. */
@@ -95,6 +97,7 @@ export class Roadside {
         glow.push(new THREE.BoxGeometry(.52, .05, .18).rotateY(p.yaw).translate(e.x, e.y, e.z));
       }
       this.posts.push({ x: p.x, z: p.z, r: .2 });
+      this.poles.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, town });
       // Telephone cables run lower, and thicker.
       ends.push(at(5.62, .20), at(5.34, .19));
       bar(at(5.62), at(5.62, .2), .02); bar(at(5.34), at(5.34, .2), .02);

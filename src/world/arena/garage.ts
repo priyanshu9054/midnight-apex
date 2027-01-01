@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeAll } from '../roadkit';
-import { HALL, HALL_GAIN, HALL_GLSL, LIGHT_MAX, hallUniforms } from './hall';
+import { FAULTY, HALL, HALL_GAIN, HALL_GLSL, LIGHT_MAX, hallUniforms } from './hall';
 import { clouds, dice } from './kit';
 
 /**
@@ -80,7 +80,7 @@ const CONCRETE = `
     vec3 m = normalize(n + (across * slope.x + up * slope.y) * 2.2);
     vec3 a, b; tubeNear(vAt, a, b);
     vec3 d = normalize(vec3(a.xy, clamp(vAt.z, a.z, b.z)) - vAt);
-    vec3 stored = texture2D(uLight, vUv1).rgb, light = stored * stored * ${(LIGHT_MAX * HALL_GAIN).toFixed(2)};
+    vec3 stored = texture2D(uLight, vUv1).rgb, light = stored * stored * hallTube(vAt.xz) * ${(LIGHT_MAX * HALL_GAIN).toFixed(2)};
     light *= clamp((dot(m, d) + .5) / (max(dot(n, d), -.1) + .5), .35, 1.9);
     float soil = texture2D(uClouds, vec2(vAt.x + vAt.z, vAt.y * .6) * .11).r, fine = texture2D(uClouds, (vAt.xy + vAt.zz) * .55).r;
     vec3 base = skin * 1.5;
@@ -103,7 +103,7 @@ const METAL = `
   ${SHARED}
   varying vec3 vLight;
   void main() {
-    vec3 n = normalize(vN), v = normalize(vEye - vAt), r = reflect(-v, n), light = vLight * ${HALL_GAIN.toFixed(2)} + vec3(.020, .018, .020);
+    vec3 n = normalize(vN), v = normalize(vEye - vAt), r = reflect(-v, n), light = vLight * hallTube(vAt.xz) * ${HALL_GAIN.toFixed(2)} + vec3(.020, .018, .020);
     float zinc = smoothstep(.7, .95, vTint.a), rubber = 1. - min(1., abs(vTint.a - .5) * 5.);
     float soil = texture2D(uClouds, vec2(vAt.x * .7 + vAt.y, vAt.z) * .23).r, spangle = texture2D(uClouds, vec2(vAt.x + vAt.y * 1.3, vAt.z) * 1.9).r;
     vec3 base = vTint.rgb * (.62 + .6 * soil) * mix(1., .72 + .56 * spangle, zinc);
@@ -131,7 +131,7 @@ const PRINTS = `
     vec4 ink = texture2D(uPrints, vec2(vUv.x + vPick * .25, vUv.y));
     if (ink.a < .012) discard;
     vec3 stored = texture2D(uLight, vUv1).rgb, n = normalize(vN);
-    gl_FragColor = vec4(ink.rgb * (stored * stored * ${(LIGHT_MAX * HALL_GAIN).toFixed(2)} + headlights(vAt, n) + hallColour(vAt, n)), ink.a);
+    gl_FragColor = vec4(ink.rgb * (stored * stored * hallTube(vAt.xz) * ${(LIGHT_MAX * HALL_GAIN).toFixed(2)} + headlights(vAt, n) + hallColour(vAt, n)), ink.a);
     ${END}`;
 
 /** The same prints laid flat on the road, lit by the picture of the floor. */
@@ -163,6 +163,9 @@ const FLOOR = `
     float walk = step(10.2, side) * step(side, 11.9), hatch = walk * line(fract((vAt.z + vAt.x * sign(vAt.x)) / 1.1) * 1.1 - .55, .13) * (1. - smoothstep(.1, .5, fwidth(vAt.z)));
     base = mix(base, vec3(.52, .50, .45), clamp(paint, 0., 1.) * rubbed * .8);
     base = mix(base, vec3(.55, .28, .03), (hatch + line(side - 10.2, .05) + line(side - 11.9, .05)) * rubbed * .8);
+    // A gutter under its grating, all along the foot of the barrier.
+    float slot = line(side - 10.06, .095), bars = smoothstep(.30, .42, abs(fract(vAt.z * 18.) - .5)) * (1. - smoothstep(.2, .6, fwidth(vAt.z * 18.))) + .35 * smoothstep(.2, .6, fwidth(vAt.z * 18.));
+    base = mix(base, vec3(.055) * (.3 + bars), slot); base = mix(base, vec3(.11), line(abs(side - 10.06) - .105, .010));
     vec3 up = vec3(0., 1., 0.), light = hallLight(vWorld, up), v = normalize(vEye - vAt);
     vec2 wave = vec2(fine - .5, texture2D(uClouds, vAt.zx * .53 + .3).r - .5) * mix(.10, .03, damp);
     vec3 n = normalize(vec3(wave.x, 1., wave.y)), r = reflect(-v, n);
@@ -171,7 +174,7 @@ const FLOOR = `
     for (int k = 0; k < 2; k++) {
       float h = k == 0 ? ${(HALL.top - .46).toFixed(2)} : ${(HALL.top - .74).toFixed(2)}, t = h / max(r.y, .02); vec3 p = vAt + r * t; float w = blur * (1. + t * .16);
       float across = k == 0 ? abs(abs(p.x) - 20.2) : abs(abs(p.x) - 4.25), along = abs(mod(p.z + ${(HALL.half).toFixed(2)}, ${P}) - ${(HALL.pitch / 2).toFixed(5)}) - (k == 0 ? .75 : 1.5);
-      sheen += vec3(1., .62, .30) * (k == 0 ? 2.4 : 5.) * exp(-across * across / (w * w * 9.)) * smoothstep(w * 5., 0., along) / (1. + w * 9.);
+      sheen += vec3(1., .62, .30) * (k == 0 ? 2.4 : 5.) * hallTube(p.xz) * hallTube(p.xz) * exp(-across * across / (w * w * 9.)) * smoothstep(w * 5., 0., along) / (1. + w * 9.);
     }
     float fresnel = .035 + .965 * pow(1. - max(dot(n, v), 0.), 5.), wet = mix(.35, 1., damp);
     gl_FragColor = vec4(base * mix(1., .55, damp) * (light + headlights(vAt, up)) + (sheen * .9 + light * .10 + vec3(.006, .008, .016)) * fresnel * wet, 1.);
@@ -306,6 +309,28 @@ function roadMarks(prints: THREE.Texture): THREE.Mesh {
   return mesh;
 }
 
+/** Everything that shines by itself. Near the two worn-out tubes it follows them. */
+function tubes(): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color().setScalar(7) });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uTube = hallUniforms.uTube;
+    const near = ([x, z]: readonly [number, number]) => `step(length(vec2(tube.x - ${x.toFixed(2)}, (tube.z - ${z.toFixed(2)}) * .6)), 1.1)`;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uTube;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 tube = (instanceMatrix * vec4(position, 1.)).xyz; float high = step(4.6, tube.y);
+      vColor.rgb *= 1. - high * (${near(FAULTY[0])} * (1. - uTube.x) + ${near(FAULTY[1])} * (1. - uTube.y)) * .985;`);
+  };
+  material.customProgramCacheKey = () => 'hall-tubes';
+  return material;
+}
+
+/** A worn tube: steady for a while, then a bout of stuttering, and sometimes dark for a breath. */
+function stutter(t: number, seed: number): number {
+  const bout = Math.sin(t * .61 + seed) + Math.sin(t * .237 + seed * 2.3);
+  if (bout < .35) return .97 + .03 * Math.sin(t * 90 + seed);
+  const k = Math.floor(t * 17 + seed * 31), r = Math.abs(Math.sin(k * 127.1 + seed * 311.7) * 43758.5453) % 1;
+  return bout > 1.55 ? .04 : r < .42 ? .06 : r < .55 ? .45 : 1;
+}
+
 function stalls(material: THREE.ShaderMaterial): THREE.Mesh {
   const wide = HALL.side - 9.9, parts = [-1, 1].map(s => new THREE.PlaneGeometry(wide, HALL.half * 2).rotateX(-Math.PI / 2).translate(s * (9.9 + wide / 2), .003, 0));
   const mesh = new THREE.Mesh(mergeAll(parts)!, material);
@@ -338,7 +363,7 @@ export async function loadHall() {
     concrete: make(CONCRETE, { SHEET: '' }, { ...sheet, uSkin: { value: skin }, uRelief: { value: relief } }),
     metal: make(METAL, {}, {}),
     decal: make(PRINTS, { SHEET: '', PRINTS: '' }, { ...sheet, uPrints: { value: prints } }, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
-    glow: new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color().setScalar(7) }),
+    glow: tubes(),
   };
   const fine: THREE.Object3D[] = [], m = new THREE.Matrix4();
   for (const node of scene.children as THREE.Mesh[]) {
@@ -367,11 +392,13 @@ export async function loadHall() {
 
   const s = Math.sin(HALL.yaw), c = Math.cos(HALL.yaw), inside = (x: number, y: number, z: number, to: THREE.Vector3) => to.set((x - HALL.x) * c - (z - HALL.z) * s, y, (x - HALL.x) * s + (z - HALL.z) * c);
   const eye = new THREE.Vector3();
+  let clock = 0;
   for (const mesh of group.children as THREE.Mesh[]) mesh.onBeforeRender = (_r, _s, camera) => { eye.setFromMatrixPosition(camera.matrixWorld); inside(eye.x, eye.y, eye.z, common.uEyeIn.value); const own = (mesh.material as THREE.ShaderMaterial); if (own.isShaderMaterial) own.uniformsNeedUpdate = true; };
   return {
     group,
     /** `lit` is how bright the player's headlights are. */
-    update(car: { x: number; z: number; yaw: number }, lit: number): void {
+    update(car: { x: number; z: number; yaw: number }, lit: number, dt = 0): void {
+      clock += dt; hallUniforms.uTube.value.set(stutter(clock, 1.7), stutter(clock, 5.2));
       const far = Math.hypot(car.x - HALL.x, car.z - HALL.z);
       for (const o of fine) o.visible = far < 190;
       inside(car.x + Math.sin(car.yaw) * 2.35, .72, car.z + Math.cos(car.yaw) * 2.35, common.uBeamAt.value);

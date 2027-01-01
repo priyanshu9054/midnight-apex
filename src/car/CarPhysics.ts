@@ -45,6 +45,10 @@ export interface CollisionWorld {
     /** Height of the road the car is on, for maps where one road crosses another. */
     level?: number,
   ): boolean;
+  /**
+   * How much of the way from a to b is free of walls, 0 to 1. Keeps the camera on the same side of them as the car.
+   */
+  sight?(ax: number, az: number, bx: number, bz: number, level?: number): number;
 }
 
 const TWO_PI = Math.PI * 2;
@@ -117,6 +121,9 @@ export class CarPhysics {
   frontLoad = 0.5;
   rearLoad = 0.5;
   lastImpact = 0;
+  /** The last real knock: where on the body it landed (left, ahead), how hard, whether it was a wall, and how many there have been. */
+  readonly blow = { x: 0, z: 0, force: 0, wall: false, count: 0 };
+  private sinceBlow = 1;
   onThrottle = 0;
   /** Turbo pressure, 0 to 1. */
   boost = 0;
@@ -463,6 +470,7 @@ export class CarPhysics {
     this.z += this.vz * dt;
     this.speed = Math.hypot(this.vx, this.vz);
     this.lastImpact = Math.max(0, this.lastImpact - dt * 4);
+    this.sinceBlow += dt;
     if (world) this.resolveCollision(world);
 
     this.wheelSpin = (this.wheelSpin + this.vLong / spec.tyreRadius * (1 + .5 * rearSlipNow * throttle) * dt) % TWO_PI;
@@ -523,12 +531,28 @@ export class CarPhysics {
       const turn = clamp(angleDelta(this.yaw, Math.atan2(tx * along, tz * along)), -.6, .6);
       this.yawRate = this.yawRate * (1 - col.yawScrub) + turn * col.wallAlign * clamp01(-vn / 6);
       this.lastImpact = Math.max(this.lastImpact, clamp01(-vn / 13 + .04));
+      this.struck(nx, nz, clamp01(-vn / 13 + .04), true);
 
       const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
       this.vLong = this.vx * s + this.vz * c;
       this.vLat = this.vx * c - this.vz * s;
       this.speed = Math.hypot(this.vx, this.vz);
     }
+  }
+
+  /** Note a knock. The normal points away from whatever was hit. For show only: nothing about the driving depends on it. */
+  struck(nx: number, nz: number, force: number, wall: boolean): void {
+    const b = this.blow;
+    if (force < .12 || (this.sinceBlow < .16 && force < b.force * 1.2)) return;
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), left = -(nx * c - nz * s), ahead = -(nx * s + nz * c);
+    // Glancing along a wall it is the leading corner that takes it.
+    const lead = Math.abs(this.vLong) > 1 ? sign(this.vLong) : 1;
+    b.x = clamp(left * 1.25, -1, 1) * .88;
+    b.z = clamp(ahead + lead * .62 * (1 - Math.abs(ahead)), -1, 1) * 2.15;
+    b.force = force;
+    b.wall = wall;
+    b.count++;
+    this.sinceBlow = 0;
   }
 
   /** Starts, keeps and ends drifts. */

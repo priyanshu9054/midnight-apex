@@ -1,31 +1,8 @@
 import * as THREE from 'three';
-import type { CarSnapshot } from './CarPhysics';
+import type { CarPhysics, CarSnapshot } from './CarPhysics';
 import { CarEffects, type CarEffectState } from './CarEffects';
 import { CarModel, loadCarTemplate, type CarId, type CarLook } from './CarModel';
-import { GARAGE, SEATS } from './garage';
-
-/** Helmet, chest, shoulders and upper arms, as centre from the seat and radii. The hands stay on the wheel. */
-const DRIVER = [
-  [0, .60, 0, .16, .16, .17], [0, .27, -.03, .24, .29, .18],
-  [-.20, .36, 0, .11, .12, .11], [.20, .36, 0, .11, .12, .11],
-  [-.21, .27, .14, .08, .11, .18], [.21, .27, .14, .08, .11, .18],
-];
-
-/** The same mesh less the parts of the driver you would be looking out of. */
-function withoutDriver(full: THREE.BufferGeometry, [sx, sy, sz]: readonly number[]): THREE.BufferGeometry {
-  const at = full.attributes.position, index = full.index!, kept: number[] = [];
-  const inside = (i: number) => DRIVER.some(([x, y, z, rx, ry, rz]) =>
-    ((at.getX(i) - sx - x) / rx) ** 2 + ((at.getY(i) - sy - y) / ry) ** 2 + ((at.getZ(i) - sz - z) / rz) ** 2 < 1);
-  for (let i = 0; i < index.count; i += 3) {
-    const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2);
-    if (!(inside(a) && inside(b) && inside(c))) kept.push(a, b, c);
-  }
-  const cut = new THREE.BufferGeometry();
-  for (const [name, attribute] of Object.entries(full.attributes)) cut.setAttribute(name, attribute);
-  cut.setIndex(kept);
-  cut.boundingSphere = full.boundingSphere;
-  return cut;
-}
+import { GARAGE } from './garage';
 
 /**
  * The player's car. Beyond what every car shows it carries real lights:
@@ -35,9 +12,6 @@ export class PlayerCar {
   readonly model: CarModel;
   readonly effects: CarEffects;
   private inside = false;
-  private cabin?: THREE.Mesh;
-  private full?: THREE.BufferGeometry;
-  private empty?: THREE.BufferGeometry;
   private readonly beam: THREE.SpotLight;
   private readonly tailLight = new THREE.PointLight(0xff1408, 0, 7, 2);
   private readonly fire = new THREE.Color(0xff8a3a);
@@ -58,18 +32,17 @@ export class PlayerCar {
     return new PlayerCar(new CarModel(await loadCarTemplate(id), { ...GARAGE[id], ...look }));
   }
 
+  /** Dents, broken lamps and hot brakes. */
+  wear(dt: number, car: CarPhysics, brake: number): void {
+    this.model.damage.follow(dt, car, brake);
+    this.model.glowBrakes();
+  }
+
   /** Take the driver's seat, or give it back. */
   setInside(inside: boolean): void {
     if (this.inside === inside) return;
     this.inside = inside;
-    if (!this.cabin) {
-      const part = this.model.template.body[0].find(p => p.role === 'solid')!;
-      this.model.body.traverse(o => { if (o instanceof THREE.Mesh && o.geometry === part.geometry) this.cabin = o; });
-      if (!this.cabin) return;
-      this.full = part.geometry;
-      this.empty = withoutDriver(part.geometry, SEATS[this.model.template.id].driver);
-    }
-    this.cabin.geometry = inside ? this.empty! : this.full!;
+    this.model.inside = inside;
   }
 
   apply(dt: number, s: CarSnapshot, state: CarEffectState): void {
@@ -80,8 +53,14 @@ export class PlayerCar {
     m.body.position.y = s.heave;
     for (let i = 0; i < 4; i++) m.setWheel(i, s.steerAngle, s.wheelSpin, s.travel[i]);
     m.setWheelBlur(s.speed);
+    m.steer(s.steerAngle);
+    m.cool(dt, state.rpm ?? 0);
+    m.setGauges(s.speed * 3.6, state.rpm ?? 0);
     this.effects.update(dt, state, true);
-    this.beam.intensity = 60 * CarEffects.dark;
+    const lamps = m.damage.uniforms.uLamps.value;
+    this.beam.intensity = 60 * CarEffects.dark * (lamps.x + lamps.y) / 2;
+    // With one lamp gone the light comes from the other side.
+    this.beam.position.x = (lamps.x - lamps.y) * .6;
     const burn = this.effects.burning;
     if (burn > .05) {
       this.tailLight.color.copy(state.nitro > .3 ? this.jet : this.fire);

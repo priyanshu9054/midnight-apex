@@ -75,6 +75,9 @@ export class Lamps {
         #ifdef USE_INSTANCING
           lampAt = instanceMatrix * lampAt; lampN = mat3(instanceMatrix) * lampN;
         #endif
+        #ifdef USE_BATCHING
+          lampAt = batchingMatrix * lampAt; lampN = mat3(batchingMatrix) * lampN;
+        #endif
         vLampAt = (modelMatrix * lampAt).xyz; vLampN = mat3(modelMatrix) * lampN;`);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform sampler2D uLampLow, uLampHigh; uniform vec4 uLampBox; varying vec3 vLampAt; varying vec3 vLampN;

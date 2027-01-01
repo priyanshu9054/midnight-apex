@@ -41,8 +41,9 @@ is licensed under [Creative Commons Attribution 4.0](https://creativecommons.org
 
 Changes made by `art/scripts/import_cars.py` (the added parts are our own, built in
 `art/scripts/car_parts.py`): rescaled to real dimensions,
-split into body, wheels and calipers, original materials replaced, lamps, driver,
-number plate and exhaust markers added, ambient occlusion baked, three levels of
+split into body, wheels and calipers, original materials replaced, lamps, steering wheel, dials,
+seats with belts, brakes, suspension, exhaust, number plate and markers added
+(`art/scripts/car_fit.py`), ambient occlusion baked, three levels of
 detail made, and compressed with Draco. Paint, liveries, badges and lamp glow are
 added by the game.
 
@@ -50,6 +51,50 @@ The licences cover the authors' modelling work. They do not cover the car
 makers' names, badges and designs, which are trademarks of their owners. This
 project is not connected with any car maker. **Get permission or rename and
 rebadge the cars before publishing the game.**
+
+## People
+
+Spectators, starter and drivers are adapted from sixteen adults of the
+[Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox),
+with its motion recordings. MIT License, Copyright (c) 2020 Microsoft:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+Changes made by `art/scripts/import_people.py` and `people_skins.py`: three levels of detail,
+fewer joints, motion cut into loops, pictures joined into one sheet each, driving poses added.
+Files: `public/models/people.*`, `public/textures/people/`.
+
+## Trees
+
+The trees on Aoba Island are adapted from these Sketchfab models, each under
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/):
+
+| Original | Author | Used as |
+| --- | --- | --- |
+| [Oak trees pack](https://sketchfab.com/3d-models/a5e4e64f9f1d4089bdcc6170a9333393) | LOLIPOP | Konara oaks |
+| [Maple trees pack](https://sketchfab.com/3d-models/b5d2833c258f4054a01ee2b4ef85adf0) | LOLIPOP | Zelkovas |
+| [Pine trees pack](https://sketchfab.com/3d-models/e1e9c07b8e2e445c943fec660beefba2) | LOLIPOP | Pines |
+| [Sugi (Japanese cedar) (B&B Sengoku)](https://sketchfab.com/3d-models/91b5bbde09f244d5a90495eb541f523f) | LoneFennec | Cedars |
+
+Changes made by `art/scripts/import_trees.py`: a few trees picked from each pack, rescaled, recoloured,
+split into a full and a light version, and shaded inside the crown.
+Files: `public/models/trees.glb`, `public/textures/trees/`.
 
 ## Music and sound
 
@@ -64,13 +109,13 @@ rebadge the cars before publishing the game.**
 
 ## Art made for this project
 
-- `public/models/crowd.glb`: spectators and starter, built in Blender by
-  `art/scripts/build_crowd.py`
+- `public/models/clutter.glb`: boxes, tools, tyres, motorcycles, cameras, fans and other things
+  lying about, built in Blender by `art/scripts/build_clutter.py`
 - `public/models/garage.glb` and `public/textures/`: the underground garage, its
   concrete and its baked light, built in Blender by `art/scripts/build_garage.py`
 - `public/models/car.glb`: the earlier hand-built coupe
   (`art/scripts/build_car.py`), now only a stand-in if the R34 fails to load
-- buildings, houses, trees, signs, billboards, graffiti, road, sky and effects: generated in
+- buildings, houses, signs, billboards, graffiti, road, sky and effects: generated in
   code (`src/world/`, `src/car/`); every business name on them is invented
 - `public/draco/`: three.js's own Draco decoder (MIT)
 

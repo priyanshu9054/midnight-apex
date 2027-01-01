@@ -630,6 +630,16 @@ export class Race {
     return found;
   }
 
+  /** The road from the player to the next checkpoint, whichever way round they are on. Out for a drive it is simply the next stretch. */
+  private ahead(): Point[] {
+    const me = this.drivers[0], { route } = this.ways[me.way];
+    if (this.finished) return [];
+    const from = Math.max(0, Math.round(me.progress)), to = this.mode === 'roam' ? from + Math.round(260 / this.stepSize) : Math.round((me.passed + 1) * this.count / GATES);
+    const road: Point[] = [];
+    for (let i = Math.min(from, to); i <= to; i++) road.push(route[this.wrap(i)]);
+    return road;
+  }
+
   view(): RaceView {
     const player = this.drivers[0];
     return {
@@ -637,6 +647,9 @@ export class Race {
       lap: Math.min(this.laps, player.times.length + 1), laps: this.laps,
       checkpoint: this.wrongWay > .6 ? 'Wrong way' : this.elapsed < this.until ? this.message : player.car.draft > .6 ? 'Slipstream' : '',
       manual: player.car.manual, finished: this.finished, route: this.mode === 'sprint' ? this.sprintRoute : this.route, branch: this.venue.branch?.points,
+      ahead: this.ahead(), gate: this.mode === 'roam' || this.finished ? undefined : player.passed + 1 === this.laps * GATES || (this.mode === 'sprint' && player.passed === 9) ? 'Finish'
+        : (player.passed + 1) % GATES ? `Checkpoint ${player.passed % GATES + 1}` : `Lap ${player.times.length + 2}`,
+      wrongWay: this.wrongWay > .6,
       bend: this.nextBend(), remaining: Math.max(0, (this.mode === 'sprint' ? this.sprintRoute.length : this.laps * this.count) - player.progress) * this.stepSize,
       racers: this.order().map(({ car, id, progress, times, finish }) => ({
         name: this.field[id].name, x: car.x, z: car.z, yaw: car.yaw, player: id === 0,
@@ -680,4 +693,6 @@ function collide(a: CarPhysics, b: CarPhysics) {
   b.yawRate += lever(b, armB, -1);
   a.lastImpact = Math.max(a.lastImpact, clamp01(closing / 11));
   b.lastImpact = Math.max(b.lastImpact, clamp01(closing / 11));
+  a.struck(nx, nz, clamp01(closing / 11), false);
+  b.struck(-nx, -nz, clamp01(closing / 11), false);
 }

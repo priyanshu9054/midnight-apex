@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { streetHeight } from './height';
+import { weathered } from './surfaces';
 import { mergeAll } from './roadkit';
 
 export const crossings = [-97, -1, 143];
@@ -65,6 +66,38 @@ function signTexture() {
 }
 
 /** Structural pieces use a single vertex-colour draw per material, including the lights. */
+/** Yard lamps on the walls of the side streets: metres from the avenue, and their height. */
+const LAMPS = [20.5, 31.5] as const, LAMP_HIGH = 5.05;
+
+/**
+ * The light of those lamps, worked out per pixel, since a street can only have so many real ones.
+ * Goes into any material that stands there.
+ */
+export function alleyLight(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAlley;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 alleyAt = vec4(transformed, 1.);
+      #ifdef USE_BATCHING
+      alleyAt = batchingMatrix * alleyAt;
+      #endif
+      #ifdef USE_INSTANCING
+      alleyAt = instanceMatrix * alleyAt;
+      #endif
+      vAlley = (modelMatrix * alleyAt).xyz;`);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAlley;')
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      if (abs(vAlley.x) > 11. && abs(vAlley.x) < 46. && vAlley.y < 9.) {
+        vec3 facing = inverseTransformDirection(normal, viewMatrix), sum = vec3(0.);
+        float dz = ${crossings.slice(1).reduce((nearest, z) => `(abs(vAlley.z - ${z.toFixed(1)}) < 24. ? vAlley.z - ${z.toFixed(1)} : ${nearest})`, `vAlley.z - ${crossings[0].toFixed(1)}`)};
+        if (abs(dz) < 5.9) for (int i = 0; i < 4; i++) {
+          vec3 to = vec3(sign(vAlley.x) * (i < 2 ? ${LAMPS[0].toFixed(1)} : ${LAMPS[1].toFixed(1)}), ${LAMP_HIGH.toFixed(2)}, (i == 0 || i == 2 ? 1. : -1.) * 5.1) - vec3(vAlley.xy, dz);
+          float far = dot(to, to);
+          sum += (i == 0 || i == 3 ? vec3(1., .62, .30) : vec3(.72, .86, 1.)) * (saturate(dot(facing, to / sqrt(far))) * .8 + .2) / (1. + far * .22);
+        }
+        reflectedLight.directDiffuse += diffuseColor.rgb * sum * 3.6;
+      }`);
+}
+
 class Parts {
   private readonly solid: THREE.BufferGeometry[] = [];
   private readonly glow: THREE.BufferGeometry[] = [];
@@ -95,6 +128,13 @@ class Parts {
     const frame = new THREE.Mesh(mergeAll(this.solid)!, new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: .56, metalness: .24,
     }));
+    // Concrete in the walls of the side streets and all of the viaduct, but not in its dark steel or the garage doors.
+    const alley = name === 'junctions';
+    frame.material.onBeforeCompile = shader => {
+      weathered(shader, alley ? `step(10., abs(at.x)) * step(min(min(abs(at.z - ${crossings[0].toFixed(1)}), abs(at.z - ${crossings[1].toFixed(1)})), abs(at.z - ${crossings[2].toFixed(1)})), 7.2)` : 'smoothstep(.055, .075, vColor.g)', !alley);
+      if (alley) alleyLight(shader);
+    };
+    frame.material.customProgramCacheKey = () => name;
     frame.receiveShadow = true;
     const tubes = new THREE.Mesh(mergeAll(this.glow)!, new THREE.MeshBasicMaterial({ vertexColors:true }));
     const panels = new THREE.Mesh(mergeAll(this.signs)!,new THREE.MeshBasicMaterial({
@@ -190,6 +230,10 @@ function sideStreets() {
       for (const edge of [-1,1]) {
         parts.box(side*34,4.6,z+edge*6.37,39,9.2,1.35,0x434251);
         parts.box(side*34,4,z+edge*5.65,39,.087,.15,0x005df7,true);
+        LAMPS.forEach((x, k) => {
+          parts.box(side*x,LAMP_HIGH+.16,z+edge*5.44,.52,.12,.5,0x1a1c22);
+          parts.box(side*x,LAMP_HIGH+.07,z+edge*5.42,.42,.06,.4,(edge > 0) === (k === 0) ? 0xffb066 : 0xbcd8ff,true);
+        });
       }
       const garageZ = z + 14.2;
       const x = side*12.88;

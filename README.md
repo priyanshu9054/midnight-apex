@@ -34,8 +34,12 @@ rivals share them out, and seven turn up for each race, so the grid is different
   on a 1.2 km bridge and sweeps down again. A warehouse in the dockyard is a narrow way
   through: 74 m shorter, 8.5 m wide. Two-lap races, or free drive.
 
-`Tab` opens a map of the whole track while you drive: every rival, the shortcut, the way
-round and a scale.
+The MAP button on screen, or `Tab`, opens a map of the whole track while you drive: where you
+are and which way you face, every rival by name, the next bend, the shortcut, the way round and a scale.
+
+The world answers to what you do. Hits dent and scrape the bodywork and can put out a lamp or break
+the glass, puddles splash, brake discs glow, and the crowd gets going when you rev, slide or come past fast.
+Starting again repairs the car.
 
 > **Before you publish it:** the cars are real models with real names and badges.
 > See [CREDITS.md](CREDITS.md) for the credits you must keep and what the
@@ -133,13 +137,16 @@ src/
     Renderer.ts        quality presets and film grade
     Pace.ts            when to lower the resolution to keep the frames even, and when not to
     PostFx.ts          one HDR frame, glow, finishing pass
+    DepthFx.ts         shade in corners and light hanging in damp air, worked out from depth
+    passes.ts          what is drawn ahead of the main picture, and how the lamps are counted there
     MotorAudio.ts      when and how cars, crowd and collisions sound (engine-voice.js)
     Music.ts           the soundtrack and your own songs
     Input.ts           keyboard and gamepad
   car/
     specs.ts           mass, torque curve, gears and drivetrain of each car
     CarPhysics.ts      four tyres, slip, weight transfer, turbo, gearbox, nitro
-    CarModel.ts        loads the cars; paint, lamps, glass, levels of detail
+    CarModel.ts        loads the cars; paint, lamps, glass, needles, levels of detail
+    Damage.ts          dents, scrapes, dead lamps and broken glass
     CarEffects.ts      underglow, contact shadow, lamp glare, exhaust flame
     garage.ts          the cars you can pick, paints, graphics, and your saved choices
     signatures.ts      the graphics drawn for one car only, from the side and from above
@@ -153,6 +160,10 @@ src/
     dressing.ts, RaceGrid.ts, Crowd.ts, parked.ts  street furniture and people
     dockyard.ts, expressway.ts  the port, viaduct and tunnel
     Particles.ts       smoke, spray, sparks and skid marks
+    People.ts          the ready-made people: bodies, recorded motion and how they are posed
+    clutter.ts, graffiti.ts, drips.ts  what people leave about, paint on walls, leaks
+    streetlife.ts      where all that goes in the city
+    surfaces.ts, puddles.ts  weathered concrete, paving with depth, standing water
     Environment.ts     sky, fog, baked and live reflections
     GarageRoom.ts      the workshop behind the garage screen
     TestTrack.ts       the handling proving ground
@@ -161,7 +172,8 @@ src/
       stage.ts         guard rails, grip of each surface, what stops a car
       ground.ts        land, road and sea
       flora.ts         grass, and where each tree stands and how much of it is drawn
-      growth.ts, foliage.ts  six kinds of tree grown branch by branch, and their leaves and bark
+      growth.ts, foliage.ts  loads the ready-made trees, and their leaves and bark
+      lived.ts         the paddock behind the grid, and things along the village street
       village.ts       houses, shops, pavement and the light the shops throw on it
       roadside.ts      power lines, rails, flags, arrow boards, mirrors, signs, people
       build.ts, dice.ts  shared tools: flat faces, tubes, surfaces worked out point by point
@@ -172,6 +184,7 @@ src/
       stage.ts         what stops a car, on the ground and on the bridge
       road.ts, kit.ts  road, barriers, bridge deck, wet asphalt, and the baked lamp light
       garage.ts, hall.ts  the underground garage, and its baked light on cars and road
+      lived.ts         pit gear, paint, leaks and wiring in the garage and the docks
       landmarks.ts     gantries, divider, warehouse, bridge, arrow boards, crowds
       props.ts, loose.ts  lamps, fences, containers, cranes, and cones that fly
       harbor.ts, lights.ts, signs.ts  quay, sea and skyline, glows, signs
@@ -200,18 +213,25 @@ own drifts, and never get extra power.
 
 The scene is drawn once into a multisampled HDR frame, then glow, speed blur and
 grading are added in a single pass. The road mirrors the street through a
-low-resolution planar reflection. Car paint reflects a baked view of each part of
-the city plus a small live view of what is passing. Contact shadows and ambient
-occlusion are baked or painted under the cars, not computed in screen space.
+low-resolution planar reflection, which unlike a screen-space one also shows what is
+outside the picture. Car paint reflects a baked view of each part of
+the city plus a small live view of what is passing. Each car has a shadow painted under
+it. On `high`, the depth of the picture also gives ambient occlusion at half size and
+light scattered in damp air at a quarter. Paving has real depth from parallax.
+
+The mirror and the live view are drawn before the main picture and count the same lamps.
+Keep it that way: three.js compiles the number of lamps into every shader, and looks
+each material up again whenever that number changes between two pictures.
 
 Presets: `low` drops the mirror, glow and shadows; `medium` and `high` differ in
-resolution, mirror size and particle count. When frames run late the game lowers
+resolution, mirror size, particle count and the effects taken from depth. When frames run late the game lowers
 its resolution, and takes it back if that does not help. Only the picture inside changes
 size, never the canvas, because resizing that stalls the browser.
 
 ## Assets
 
-The race cars are adapted from CC BY 4.0 models; everything else is made by
+The race cars and trees are adapted from CC BY 4.0 models and the people from
+Microsoft's Rocketbox library (MIT); everything else is made by
 the scripts and code in this repository. Authors, links and terms are in
 [CREDITS.md](CREDITS.md), and the model contract is in
 [art/README.md](art/README.md).

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { addPass, lampless } from '../core/passes';
 
 export interface Frame {
   pos: THREE.Vector3;
@@ -394,10 +395,13 @@ export function wetRoad(road: THREE.BufferGeometry) {
   });
   // A dedicated reflection layer skips the road, hero mesh and detail below the kerb.
   const renderMirror = mirror.onBeforeRender;
-  mirror.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+  mirror.onBeforeRender = () => { /* drawn ahead of the main picture */ };
+  addPass(mirror, (renderer, camera) => {
+    let scene: THREE.Object3D = mirror;
+    while (scene.parent) scene = scene.parent;
     mirror.getReflectionCamera(camera).layers.set(1);
-    renderMirror.call(mirror, renderer, scene, camera, geometry, material, group);
-  };
+    lampless(scene as THREE.Scene, () => renderMirror.call(mirror, renderer, scene as THREE.Scene, camera, mirror.geometry, mirror.material as THREE.Material, null as unknown as THREE.Group));
+  });
   mirror.rotation.x = -Math.PI / 2;
   mirror.position.y = 0.001;
   const material = mirror.material as THREE.ShaderMaterial;

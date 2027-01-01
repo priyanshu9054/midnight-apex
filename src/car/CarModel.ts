@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { inksFor, isSignature, makeBadge, makeLivery, makePlate, tyreTextures, type LiveryStyle, makeDials } from './carTextures';
+import { Figure, type PeopleModels } from '../world/People';
+import { DENT_GLSL, Damage, type WearUniforms } from './Damage';
+import { inksFor, isSignature, makeBadge, makeLivery, makePlate, tyreTextures, type LiveryStyle, makeDials, DIALS, SPEEDO } from './carTextures';
 
 /** Licensed source models, converted by art/scripts/import_cars.py. See CREDITS.md. */
 export type CarId = 'r34' | 'supra' | 'rx7' | 'evo' | 's15' | 'r32' | 'charger' | 'mustang' | 'lykan' | 'daytona' | 's2000' | 'eclipse';
@@ -21,7 +23,19 @@ export interface CarTemplate {
   taillights: THREE.Vector3[];
   plate: THREE.Vector3;
   radius: number;
+  /** Where the driver sits. */
+  seat: THREE.Vector3;
+  /** The steering wheel, its middle, the way it faces and its radius. */
+  steer: Ray & { parts: Part[] };
+  dials?: Cluster;
+  disc: Ray;
+  fan?: { parts: Part[]; at: THREE.Vector3 };
 }
+interface Ray { at: THREE.Vector3; way: THREE.Vector3; size: number }
+/** A pane of lit dials: its middle, size and lean away from the driver. */
+interface Cluster { x: number; y: number; z: number; w: number; h: number; lean: number }
+const R34_DIALS: Cluster = { x: -.334, y: .867, z: .4935, w: .31, h: .105, lean: .328 };
+const clusterAt = ({ at, way, size }: Ray): Cluster => ({ x: at.x, y: at.y, z: at.z, w: size, h: size * .339, lean: Math.atan2(way.z, way.y) });
 
 export interface CarLook {
   paint: number;
@@ -50,19 +64,6 @@ export function loadCarTemplate(id: CarId): Promise<CarTemplate> {
   return pending;
 }
 
-/** Simplifying the R34 left a few triangles stretched right across its steering wheel, in front of the dials. Take them out. */
-function openSteeringWheel(geometry: THREE.BufferGeometry) {
-  const at = geometry.getAttribute('position'), index = geometry.getIndex()!, kept: number[] = [];
-  const box = new THREE.Box3(new THREE.Vector3(-.525, .64, .20), new THREE.Vector3(-.15, .96, .375));
-  const t = new THREE.Triangle();
-  for (let i = 0; i < index.count; i += 3) {
-    t.setFromAttributeAndIndices(at, index.getX(i), index.getX(i + 1), index.getX(i + 2));
-    if (box.containsPoint(t.a) && box.containsPoint(t.b) && box.containsPoint(t.c) && t.getArea() > .0013) continue;
-    kept.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
-  }
-  geometry.setIndex(kept);
-}
-
 function readTemplate(id: CarId, root: THREE.Object3D): CarTemplate {
   root.updateMatrixWorld(true);
   const parts = (node: string): Part[] => {
@@ -76,9 +77,14 @@ function readTemplate(id: CarId, root: THREE.Object3D): CarTemplate {
     return found;
   };
   const at = (name: string) => root.getObjectByName(name)?.position.clone();
+  /** Two markers: a place, and the way and how far to the second. */
+  const ray = (name: string, otherwise: number[] = [0, 0, 0], reach = 1) => {
+    const from = at(name), to = at(name + '_to');
+    const way = from && to ? to.sub(from) : new THREE.Vector3(0, reach, 0), size = way.length();
+    return { at: from ?? new THREE.Vector3(...otherwise), way: way.divideScalar(size || 1), size };
+  };
   const all = (...names: string[]) => names.map(at).filter((p): p is THREE.Vector3 => !!p);
   const body = [0, 1, 2].map(i => parts(`LOD${i}_body`));
-  if (id === 'r34') openSteeringWheel(body[0].find(p => p.role === 'solid')!.geometry);
   if (!body.every(level => level.length)) throw new Error(`${id}.glb is missing a level of detail`);
   const hubs = all('wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR');
   if (hubs.length !== 4) throw new Error(`${id}.glb is missing a wheel`);
@@ -91,6 +97,11 @@ function readTemplate(id: CarId, root: THREE.Object3D): CarTemplate {
     taillights: all('tail_L', 'tail_R'),
     plate: at('plate') ?? new THREE.Vector3(0, .5, -2.2),
     radius: hubs[0].y,
+    seat: at('seat') ?? new THREE.Vector3(-.36, .40, -.05),
+    steer: { parts: parts('LOD0_steer'), ...ray('steer') },
+    dials: id === 'r34' ? R34_DIALS : at('dials') && clusterAt(ray('dials')),
+    disc: ray('brake', [.037, 0, 0], .205),
+    fan: at('fan') && { parts: parts('LOD0_fan'), at: at('fan')! },
   };
 }
 
@@ -117,7 +128,7 @@ function packGeometry(geometry: THREE.BufferGeometry, role: Role): THREE.BufferG
 // materials
 // ---------------------------------------------------------------------------
 
-interface PatchOptions { packed?: boolean; dress?: { alloy: string; seats: string }; glow?: boolean; headlamp?: boolean; paint?: PaintUniforms; rings?: [number, number, number][] }
+interface PatchOptions { wear?: WearUniforms; packed?: boolean; /** Spokes and discs, which gather brake dust. */ rolling?: boolean; dress?: { alloy: string; seats: string }; glow?: boolean; headlamp?: boolean; paint?: PaintUniforms; rings?: [number, number, number][] }
 interface PaintUniforms {
   uLivery: { value: THREE.Texture | null };
   uFlake: { value: number };
@@ -155,7 +166,7 @@ const FINISHES = `
       bool isCarbon = vPack.z > .25 && vPack.z < .45 && vPack.y > .28 && vPack.y < .40 && vColor.g < .03;
       bool isCabin = vPack.y > .70 && vPack.z < .05 && vColor.b > .014 && vColor.r < .05;
       float discR = length(vLocal.yz);
-      bool isDisc = vPack.z > .8 && vColor.g > .34 && vColor.g < .47 && abs(vLocal.x) < .034 && discR > .07 && discR < .215;
+      bool isDisc = vPack.z > .8 && vColor.g > .34 && vColor.g < .47 && abs(vLocal.x) < .062 && discR > .07 && discR < .215;
       float weave = 0., overTow = 0.; vec2 tow = vec2(0.); vec3 warp = vec3(1., 0., 0.), weft = vec3(0., 0., 1.);
       if (isCarbon) {
         vec3 an = abs(vLocalNormal);
@@ -183,8 +194,10 @@ const FINISHES = `
       if (isCabin) {
         diffuseColor.rgb *= 1.7;
         vec3 inward = vec3(.50, .58, .74) * (.28 + .72 * max(0., vLocalNormal.y)) + vec3(.52, .36, .22) * max(0., abs(vLocalNormal.x) - .1);
-        totalEmissiveRadiance += diffuseColor.rgb * inward * (.25 + .75 * vPack.x) * 1.1;
-      }`;
+        totalEmissiveRadiance += diffuseColor.rgb * inward * (.25 + .75 * vPack.x) * 1.5;
+      }
+      // Underneath, the only light is what the road throws back up.
+      if (vPack.z > .3 && vLocal.y < .46 && !isDisc && !isCarbon) totalEmissiveRadiance += diffuseColor.rgb * vec3(.085, .10, .13) * (.2 + .8 * pow(max(0., -vLocalNormal.y), 1.5)) * (1. - smoothstep(.34, .46, vLocal.y)) * (1. - smoothstep(.62, .78, abs(vLocal.x)));`;
 
 /** Teaches a stock three.js material to read the packed attribute. */
 function patch<T extends THREE.MeshStandardMaterial>(material: T, options: PatchOptions = {}): T {
@@ -192,15 +205,25 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
   const live = !!paint;
   material.onBeforeCompile = shader => {
     if (paint) Object.assign(shader.uniforms, paint, liveReflection);
+    if (options.wear) Object.assign(shader.uniforms, options.wear);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 aPack; varying vec3 vPack; varying vec3 vLocal; varying vec3 vLocalNormal;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vPack = aPack.xyz; vLocal = position; vLocalNormal = normal;`);
+    if (options.wear) shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${DENT_GLSL}\nvarying float vHurt;`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec3 bent = position; vHurt = dent(bent, objectNormal);`)
+      .replace('#include <project_vertex>', 'transformed += bent - position;\n#include <project_vertex>');
     let f = shader.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vPack; varying vec3 vLocal; varying vec3 vLocalNormal;
+      varying vec3 vPack; varying vec3 vLocal; varying vec3 vLocalNormal; ${options.wear ? 'varying float vHurt; uniform vec4 uLamps;' : ''}
       ${paint ? `uniform sampler2D uLivery; uniform sampler2D uBadge; uniform vec4 uStripe; uniform float uSpan; uniform float uOver; uniform float uFlake; uniform samplerCube uProbe; uniform float uProbeMix;
       float hash13(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }` : ''}`);
+    if (options.rolling) f = f.replace('#include <color_fragment>', `#include <color_fragment>
+      // Brown dust off the pads: thickest in the barrel and the corners between the spokes.
+      float caked = vPack.z > .5 && !isDisc ? clamp((.22 + .5 * smoothstep(.06, -.05, vLocal.x)) * (.55 + .45 * sin(vLocal.y * 61. + 2. * sin(vLocal.z * 47.)) * sin(vLocal.z * 53.)) + .6 * (1. - vPack.x), 0., .75) : 0.;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.052, .040, .032), caked);`);
     if (options.packed) f = f.replace('#include <common>', '#include <common>\n      uniform mat3 normalMatrix;')
       .replace('#include <color_fragment>', `#include <color_fragment>${FINISHES}`);
     // Swap the dark wheel metal and the seat cloth for the car's own colours; discs, tyres and trim keep theirs.
@@ -219,7 +242,7 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
         diffuseColor.rgb *= fins; totalEmissiveRadiance += vec3(.20, .22, .25) * fins * .30;
       }`);
     if (options.packed) f = f
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = isCarbon ? mix(.20, mix(.34, .15, overTow), weave) : isDisc ? .30 : vPack.y;')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = isCarbon ? mix(.20, mix(.34, .15, overTow), weave) : isDisc ? .30 : vPack.y${options.rolling ? ' + caked * .4' : ''};`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         // Each bundle of fibres is slightly round, so the two directions catch the light in turn.
         if (isCarbon) normal = normalize(normal + normalMatrix * (overTow > .5 ? warp * tow.x : weft * tow.y) * .55 * weave);`)
@@ -253,6 +276,7 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
       ${options.headlamp ? `
         // Clear lenses at the back are unlit, and amber indicators stay dim.
         lampLevel *= vLocal.z > 0. ? mix(.10, 1., smoothstep(.35, .85, vColor.b)) : .015;` : ''}
+      ${options.wear ? 'lampLevel *= vLocal.z > 0. ? (vLocal.x > 0. ? uLamps.x : uLamps.y) : (vLocal.x > 0. ? uLamps.z : uLamps.w);' : ''}
       totalEmissiveRadiance *= lampTint * lampLevel;`);
     if (paint) f = f
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -285,15 +309,43 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
         vec4 badge = texture2D(uBadge, vec2(.5 - vLocal.x / 1.6, (vLocal.y - .42) / .8));
         decal = mix(decal, badge, badge.a * tail);
         decal.a = max(decal.a, 0.);
-        diffuseColor.rgb = mix(diffuseColor.rgb, decal.rgb, decal.a);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, decal.rgb, decal.a);
+        float bare = 0.;
+        ${options.wear ? `if (vHurt > .01) {
+          // Scraped along its length: through the lacquer to grey primer, and to bright metal where it is worst.
+          float line = hash13(vec3(floor(vLocal.y * 210.), floor(vLocal.x * 30.), floor(vLocal.z * 3.5)));
+          float fine = hash13(vec3(floor(vLocal.y * 620.), 3., floor(vLocal.z * 9.)));
+          float sore = smoothstep(.22, .95, vHurt);
+          bare = (1. - smoothstep(.20, .46, line * .7 + fine * .5 - sore * .34)) * smoothstep(.04, .4, vHurt);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.12, .12, .125), vec3(.42, .42, .44), step(.55, fine) * sore), bare * .85);
+        }` : ''}
+        // Dust settles low down and behind the wheels.
+        float dusty = smoothstep(.62, .16, vLocal.y) * (.35 + .65 * hash13(floor(vLocal * 140.))) * (.5 + .5 * sin(vLocal.z * 3.1 + vLocal.y * 7.));
+        dusty = clamp(dusty, 0., 1.) * .22;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.055, .049, .043), dusty);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        metalnessFactor *= 1. - decal.a;`)
+        metalnessFactor *= (1. - decal.a) * (1. - .5 * dusty);`)
       // Flakes are tiny tilted mirrors: fade them out before they alias.
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = 1. - smoothstep(2., 7., length(vViewPosition));
         vec3 cell = floor(vLocal * 900.);
         vec3 flake = vec3(hash13(cell), hash13(cell + 17.3), hash13(cell + 41.7)) - .5;
-        normal = normalize(normal + flake * uFlake * .055 * near * (1. - decal.a));`);
+        normal = normalize(normal + flake * uFlake * .055 * near * (1. - decal.a));`)
+      // The lacquer on top: a faint orange peel, the hair scratches washing leaves, and smears where hands have been.
+      .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
+        float closeUp = 1. - smoothstep(.9, 3., length(vViewPosition)), smear = 0.;
+        if (closeUp > 0.) {
+          vec2 skinAt = abs(side.y) > .55 ? vLocal.xz : vLocal.zy; vec3 tangentU = normalize(dFdx(vViewPosition)), tangentV = normalize(cross(clearcoatNormal, tangentU)); vec2 tilt = vec2(0.);
+          for (int i = 0; i < 3; i++) {
+            vec2 g = skinAt * (21. + 17. * float(i)) + float(i) * 7.3, id = floor(g), q = fract(g) - .5; float pick = hash13(vec3(id, float(i))), turn = pick * 6.283; vec2 across = vec2(cos(turn), sin(turn));
+            float d = dot(q, across) + (pick - .5) * .3 + .06 * dot(q, q), wide = fwidth(d) + .006; tilt += across * sign(d) * (1. - smoothstep(0., wide, abs(d))) * step(.74, pick) * .0032 / max(wide, .014);
+          }
+          tilt += .0016 * vec2(sin(skinAt.x * 410. + 3. * sin(skinAt.y * 190.)), sin(skinAt.y * 430. + 3. * sin(skinAt.x * 170.)));
+          clearcoatNormal = normalize(clearcoatNormal + (tangentU * tilt.x + tangentV * tilt.y) * closeUp);
+          smear = closeUp * smoothstep(.45, .95, .5 + .5 * sin(skinAt.x * 9. + 2.4 * sin(skinAt.y * 6.)) * sin(skinAt.y * 11. + 1.7 * sin(skinAt.x * 7.)));
+        }`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        material.clearcoatRoughness = min(1., material.clearcoatRoughness + smear * .07 + dusty * .5);`);
     if (live) f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #ifdef USE_CLEARCOAT
         if (uProbeMix > 0.) {
@@ -334,12 +386,12 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
       #endif`);
     shader.fragmentShader = f;
   };
-  const key = `car:${options.dress ? JSON.stringify(options.dress) : ''}${+!!options.packed}${+!!options.glow}${+!!paint}${+!!options.headlamp}${options.rings ? JSON.stringify(options.rings) : ''}`;
+  const key = `car:${options.dress ? JSON.stringify(options.dress) : ''}${+!!options.packed}${+!!options.rolling}${+!!options.glow}${+!!paint}${+!!options.headlamp}${options.rings ? JSON.stringify(options.rings) : ''}${+!!options.wear}`;
   material.customProgramCacheKey = () => key;
   return material;
 }
 
-let shared: Record<'solid' | 'glass' | 'lens' | 'headlight' | 'rubber' | 'shadow', THREE.Material> | undefined;
+let shared: Record<'solid' | 'rolling' | 'grip' | 'glass' | 'lens' | 'headlight' | 'rubber' | 'shadow', THREE.Material> | undefined;
 let blank: THREE.DataTexture | undefined;
 
 function sharedMaterials() {
@@ -347,6 +399,9 @@ function sharedMaterials() {
   const tyre = tyreTextures();
   shared = {
     solid: patch(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.25, side: THREE.DoubleSide }), { packed: true }),
+    rolling: patch(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.25, side: THREE.DoubleSide }), { packed: true, rolling: true }),
+    // The steering wheel, darker than the cabin round it.
+    grip: patch(new THREE.MeshStandardMaterial({ color: 0x9a9a9a, vertexColors: true, envMapIntensity: 1, side: THREE.DoubleSide }), { packed: true }),
     glass: patch(new THREE.MeshPhysicalMaterial({
       color: 0x05070b, roughness: .035, metalness: 0, transparent: true, opacity: .44,
       specularIntensity: 1, ior: 1.7, envMapIntensity: 1.6, depthWrite: false,
@@ -366,7 +421,12 @@ function sharedMaterials() {
 }
 
 /** Parked indoors the headlights are switched off and only catch the light. Shared by every car. */
-export function dimHeadlights(off: boolean): void { (sharedMaterials().headlight as THREE.MeshStandardMaterial).emissiveIntensity = off ? .9 : 5.5; }
+export function dimHeadlights(off: boolean): void {
+  lampLevel = off ? .9 : 5.5;
+  for (const m of [sharedMaterials().headlight as THREE.MeshStandardMaterial, ...headlamps]) m.emissiveIntensity = lampLevel;
+}
+let lampLevel = 5.5;
+const headlamps = new Set<THREE.MeshStandardMaterial>();
 
 /** Materials for a batch of parked cars. Paint colour and lamp brightness come from per-instance colour. */
 export function fleetMaterials(): Record<Role, THREE.Material> {
@@ -388,24 +448,65 @@ export function fleetMaterials(): Record<Role, THREE.Material> {
 
 const REFLECTION_LAYER = 1;
 
-let dials: THREE.BufferGeometry | undefined, dialLight: THREE.MeshBasicMaterial | undefined;
-let wheelRim: THREE.BufferGeometry | undefined, leather: THREE.MeshStandardMaterial | undefined;
+const dialPanes = new Map<CarId, THREE.BufferGeometry>();
+let dialLight: THREE.MeshBasicMaterial | undefined;
 
-/** The lit parts of the R34's dashboard: the dials, the screen on top of it and the radio. Each is a pane just in front of the modelled one. */
-function dialGeometry(): THREE.BufferGeometry {
-  if (dials) return dials;
-  // Middle, size, lean away from the driver, and its part of the sheet (left, top, right, bottom).
-  const panes = [[-.334, .867, .4935, .31, .105, .328, 0, 0, 1, .6], [.031, .905, .511, .098, .048, .06, 0, .62, .52, 1], [-.002, .762, .394, .106, .021, .46, .54, .62, 1, .78]];
+let ember: THREE.BufferGeometry | undefined;
+/** A ring the size of a brake disc, brightest where the pads run. */
+function emberRing(): THREE.BufferGeometry {
+  if (ember) return ember;
+  ember = new THREE.RingGeometry(.095, .205, 40, 4).rotateY(Math.PI / 2);
+  const at = ember.getAttribute('position'), tint = new Float32Array(at.count * 3);
+  for (let i = 0; i < at.count; i++) tint.fill(Math.sin(Math.PI * THREE.MathUtils.clamp((Math.hypot(at.getY(i), at.getZ(i)) - .095) / .11, 0, 1)) ** .7, i * 3, i * 3 + 3);
+  ember.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+  return ember;
+}
+
+/** The lit parts of a dashboard, each a pane just in front of the modelled one: the dials, and in the R34 the screen on top of it and the radio. */
+function dialGeometry(id: CarId, { x, y, z, w, h, lean }: Cluster): THREE.BufferGeometry {
+  const ready = dialPanes.get(id);
+  if (ready) return ready;
+  // Middle, size, lean, and its part of the sheet (left, top, right, bottom).
+  const panes = [[x, y, z, w, h, lean, 0, 0, 1, .6]];
+  if (id === 'r34') panes.push([.031, .905, .511, .098, .048, .06, 0, .62, .52, 1], [-.002, .762, .394, .106, .021, .46, .54, .62, 1, .78]);
   const at: number[] = [], uv: number[] = [], index: number[] = [];
   panes.forEach(([x, y, z, w, h, lean, l, t, r, b], i) => {
     for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { at.push(x + sx * w / 2, y + sy * h / 2 * Math.cos(lean), z + sy * h / 2 * Math.sin(lean)); uv.push(sx > 0 ? l : r, 1 - (sy > 0 ? t : b)); }
     index.push(i * 4, i * 4 + 2, i * 4 + 1, i * 4 + 1, i * 4 + 2, i * 4 + 3);
   });
-  dials = new THREE.BufferGeometry();
+  const dials = new THREE.BufferGeometry();
+  dialPanes.set(id, dials);
   dials.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
   dials.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   dials.setIndex(index);
   return dials;
+}
+
+let pointer: THREE.BufferGeometry | undefined, pointerLight: THREE.MeshBasicMaterial | undefined, hubCap: THREE.BufferGeometry | undefined, hubDark: THREE.MeshBasicMaterial | undefined;
+
+/** A lit needle on its pin, lying on the dial whose middle and radius on the sheet are given. It points along its own +X. */
+function needle([px, py, pr]: readonly number[], { x, y, z, w, h, lean }: Cluster): THREE.Group {
+  const b = .6, size = w / DIALS.width, r = pr * size;
+  const up = h * (.5 - py / DIALS.height / b), sin = Math.sin(lean), cos = Math.cos(lean);
+  if (!pointer) {
+    pointer = new THREE.BufferGeometry();
+    pointer.setAttribute('position', new THREE.Float32BufferAttribute([-.16, .034, 0, -.16, -.034, 0, .86, -.012, 0, .86, .012, 0], 3));
+    pointer.setIndex([0, 1, 2, 0, 2, 3]);
+    hubCap = new THREE.CircleGeometry(.115, 20).translate(0, 0, .03);
+  }
+  const group = new THREE.Group();
+  group.add(
+    new THREE.Mesh(pointer, pointerLight ??= new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, .22, .07), side: THREE.DoubleSide })),
+    new THREE.Mesh(hubCap, hubDark ??= new THREE.MeshBasicMaterial({ color: 0x14171c, side: THREE.DoubleSide })),
+  );
+  // The sheet's right is the driver's right, which is -x, and the pane leans back.
+  const lie = new THREE.Group();
+  lie.matrixAutoUpdate = false;
+  lie.matrix.makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, cos, sin), new THREE.Vector3(0, sin, -cos))
+    .setPosition(x + w * (.5 - px / DIALS.width), y + up * cos + sin * .0022, z + up * sin - cos * .0022);
+  group.scale.setScalar(r);
+  lie.add(group);
+  return lie;
 }
 
 /**
@@ -420,6 +521,10 @@ export class CarModel {
   readonly paint: THREE.MeshPhysicalMaterial;
   readonly taillight: THREE.MeshStandardMaterial;
   readonly reverse: THREE.MeshStandardMaterial;
+  /** Dents, broken lamps and hot brakes. */
+  readonly damage = new Damage();
+  private readonly headlight: THREE.MeshStandardMaterial;
+  private readonly embers: { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial; axle: number }[] = [];
   private readonly spinners: THREE.Group[] = [];
   private readonly levels: THREE.Group[] = [];
   private readonly wheelLevels: THREE.Object3D[][] = [[], []];
@@ -427,33 +532,44 @@ export class CarModel {
   private readonly blur: THREE.MeshBasicMaterial;
   private readonly blurs: THREE.Mesh[] = [];
   private readonly mirrors: THREE.Object3D[][] = [[], []];
+  private needles?: THREE.Group[];
+  private readonly steering = new THREE.Group();
+  private readonly fan = new THREE.Group();
+  private driver?: Figure;
+  /** Seen from outside through the open top even from further away. */
+  private readonly open: boolean;
   private level = -1;
 
   constructor(readonly template: CarTemplate, readonly look: CarLook) {
+    this.open = template.id === 's2000';
     const common = sharedMaterials();
     blank ??= Object.assign(new THREE.DataTexture(new Uint8Array(4), 1, 1), { needsUpdate: true });
     const flake = look.flake ?? .8;
     this.paint = patch(new THREE.MeshPhysicalMaterial({
       color: look.paint, metalness: .28 + .58 * flake, roughness: .29, clearcoat: 1, clearcoatRoughness: .035, envMapIntensity: 1.35,
-    }), { paint: { uLivery: { value: look.livery ? makeLivery(look.livery, look.paint) : blank }, uFlake: { value: flake }, uBadge: { value: makeBadge(template.id) ?? blank },
+    }), { wear: this.damage.uniforms, paint: { uLivery: { value: look.livery ? makeLivery(look.livery, look.paint) : blank }, uFlake: { value: flake }, uBadge: { value: makeBadge(template.id) ?? blank },
       uStripe: { value: look.livery === 'slash' ? stripeColour(look.paint) : new THREE.Vector4(0, 0, 0, 0) }, uSpan: { value: isSignature(look.livery) ? 4.8 : SPAN[template.id] ?? 4.8 }, uOver: { value: +isSignature(look.livery) } } });
     this.taillight = patch(new THREE.MeshStandardMaterial({
       vertexColors: true, emissive: 0xffffff, emissiveIntensity: 2, roughness: .16, side: THREE.DoubleSide,
-    }), { glow: true, rings: RINGS[template.id] });
+    }), { glow: true, rings: RINGS[template.id], wear: this.damage.uniforms });
+    // Lamps break one at a time, so every car needs its own.
+    this.headlight = patch((common.headlight as THREE.MeshStandardMaterial).clone(), { glow: true, headlamp: true, wear: this.damage.uniforms });
+    this.headlight.emissiveIntensity = lampLevel;
+    headlamps.add(this.headlight);
     this.reverse = patch(new THREE.MeshStandardMaterial({ color: 0x50545b, emissive: 0xd5e7ff, emissiveIntensity: 0, roughness: .12, side: THREE.DoubleSide }));
-    const alloy = look.alloy === undefined ? common.solid : (common.solid as THREE.MeshStandardMaterial).clone();
+    const alloy = look.alloy === undefined ? common.rolling : (common.rolling as THREE.MeshStandardMaterial).clone();
     if (look.alloy !== undefined) {
       (alloy as THREE.MeshStandardMaterial).color.setHex(look.alloy);
-      alloy.onBeforeCompile = common.solid.onBeforeCompile;
-      alloy.customProgramCacheKey = common.solid.customProgramCacheKey;
+      alloy.onBeforeCompile = common.rolling.onBeforeCompile;
+      alloy.customProgramCacheKey = common.rolling.customProgramCacheKey;
     }
     // The striped R34 wears silver wheels and blue seats.
-    const dress = (alloyTint: string, seats: string) => patch((common.solid as THREE.MeshStandardMaterial).clone(), { packed: true, dress: { alloy: alloyTint, seats } });
+    const dress = (alloyTint: string, seats: string, rolling = false) => patch((common.solid as THREE.MeshStandardMaterial).clone(), { packed: true, rolling, dress: { alloy: alloyTint, seats } });
     const striped = look.livery === 'slash' && template.id === 'r34';
-    const wheels = striped ? dress('vec3(.62, .64, .67)', 'vColor.rgb') : alloy;
+    const wheels = striped ? dress('vec3(.62, .64, .67)', 'vColor.rgb', true) : alloy;
     const fittings = template.id === 'r34' ? dress('vColor.rgb', striped ? 'vec3(.018, .066, .33)' : 'vec3(.03, .03, .035)') : common.solid;
     const material = (role: Role): THREE.Material => role === 'paint' ? this.paint
-      : role === 'taillight' ? this.taillight : role === 'reverse' ? this.reverse : role === 'solid' ? fittings : common[role];
+      : role === 'taillight' ? this.taillight : role === 'headlight' ? this.headlight : role === 'reverse' ? this.reverse : role === 'solid' ? fittings : common[role];
 
     this.group.add(this.body);
     template.body.forEach((parts, i) => {
@@ -515,6 +631,15 @@ export class CarModel {
         (right ? hub : mount).add(mesh);
         this.calipers.push(mesh);
       }
+      const ember = new THREE.Mesh(emberRing(), i % 2 ? this.embers[i - 1].material : new THREE.MeshBasicMaterial({
+        vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      }));
+      ember.position.x = template.disc.at.x + .002;
+      ember.scale.setScalar(template.disc.size / .205);
+      ember.renderOrder = 1;
+      ember.visible = false;
+      mount.add(ember);
+      this.embers.push({ mesh: ember, material: ember.material, axle: i < 2 ? 0 : 1 });
       const smear = new THREE.Mesh(disc, this.blur);
       smear.position.x = template.radius * .3;
       smear.renderOrder = 1;
@@ -526,10 +651,19 @@ export class CarModel {
       this.group.add(hub);
     });
 
-    if (template.id === 'r34') {
-      wheelRim ??= new THREE.TorusGeometry(.166, .0145, 10, 44).rotateX(.386).translate(-.338, .799, .290);
-      leather ??= new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: .55, emissive: 0x08090c });
-      this.levels[0].add(new THREE.Mesh(wheelRim, leather), new THREE.Mesh(dialGeometry(), dialLight ??= new THREE.MeshBasicMaterial({ map: makeDials(), color: new THREE.Color(1.5, 1.5, 1.5) })));
+    if (template.dials) {
+      this.levels[0].add(new THREE.Mesh(dialGeometry(template.id, template.dials), dialLight ??= new THREE.MeshBasicMaterial({ map: makeDials(), color: new THREE.Color(1.5, 1.5, 1.5) })));
+      this.needles = [needle(DIALS.speed, template.dials), needle(DIALS.revs, template.dials)];
+      this.levels[0].add(...this.needles);
+      this.setGauges(0, 0);
+    }
+    this.steering.position.copy(template.steer.at);
+    for (const part of template.steer.parts) this.steering.add(new THREE.Mesh(part.geometry, common.grip));
+    this.levels[0].add(this.steering);
+    if (template.fan) {
+      this.fan.position.copy(template.fan.at);
+      for (const part of template.fan.parts) this.fan.add(new THREE.Mesh(part.geometry, common.solid));
+      this.levels[0].add(this.fan);
     }
 
     if (look.plate) {
@@ -547,8 +681,10 @@ export class CarModel {
   /** Let go of what belongs to this car alone; its template and the shared materials stay. */
   dispose(): void {
     const common = new Set<THREE.Material>(Object.values(sharedMaterials())), own = new Set<THREE.Material>();
-    this.group.traverse(o => { if (o instanceof THREE.Mesh && !common.has(o.material) && o.material !== dialLight && o.material !== leather) own.add(o.material); });
+    this.group.traverse(o => { if (o instanceof THREE.Mesh && !common.has(o.material) && ![dialLight, pointerLight, hubDark].includes(o.material) && o !== this.driver?.mesh) own.add(o.material); });
     own.forEach(m => m.dispose());
+    headlamps.delete(this.headlight);
+    this.driver?.dispose();
     this.blurs[0]?.geometry.dispose();
   }
 
@@ -561,6 +697,36 @@ export class CarModel {
     this.calipers.forEach(c => { c.visible = level === 0; });
     this.mirrors.forEach((set, i) => set.forEach(m => { m.visible = i === (level === 0 ? 0 : 1); }));
     this.hubs.forEach(h => { h.visible = level < 2; });
+    this.showDriver();
+  }
+
+  /** Put somebody behind the wheel. */
+  seat(people: PeopleModels, person: number, detail: 0 | 1, hall = false): void {
+    this.driver?.dispose();
+    this.driver = new Figure(people, person, detail, 'idle', { seat: this.template.id, belt: Math.sign(this.template.seat.x), hall });
+    this.driver.mesh.position.copy(this.template.seat);
+    this.body.add(this.driver.mesh);
+    this.showDriver();
+  }
+  private showDriver(): void { if (this.driver) this.driver.mesh.visible = this.level === 0 || (this.open && this.level === 1); }
+  /** From behind the driver's eyes their own head is not drawn. */
+  set inside(on: boolean) { if (this.driver) this.driver.headless = on; }
+
+  /** Turn the steering wheel with the front wheels, and the driver's hands with it. */
+  steer(angle: number): void {
+    if (this.level > 1) return;
+    const turn = this.driver ? this.driver.steer(angle * 2.5) : THREE.MathUtils.clamp(angle * 2.5, -1.5, 1.5);
+    this.steering.quaternion.setFromAxisAngle(this.template.steer.way, turn);
+  }
+  /** The radiator fan runs on, faster with the engine. */
+  cool(dt: number, rpm: number): void { if (this.level === 0) this.fan.rotation.z = (this.fan.rotation.z + dt * (9 + rpm * .004)) % (Math.PI * 2); }
+
+  /** Turn the needles on the dashboard, where the car has any. */
+  setGauges(kmh: number, rpm: number): void {
+    if (!this.needles || this.level) return;
+    const turn = (n: THREE.Object3D, share: number) => { n.children[0].rotation.z = -(DIALS.from + DIALS.sweep * Math.min(1.02, Math.max(0, share))); };
+    turn(this.needles[0], Math.abs(kmh) / SPEEDO[SPEEDO.length - 1]);
+    turn(this.needles[1], rpm / 10000);
   }
 
   /** Place one wheel: `travel` is suspension movement in metres, positive when compressed. */
@@ -569,6 +735,15 @@ export class CarModel {
     hub.position.y = this.template.hubs[i].y + travel;
     hub.rotation.y = i < 2 ? steer : 0;
     this.spinners[i].rotation.x = this.template.hubs[i].x < 0 ? -spin : spin;
+  }
+
+  /** Show how hot the discs are: dull red first, then orange. */
+  glowBrakes(): void {
+    for (const { mesh, material, axle } of this.embers) {
+      const h = this.damage.heat[axle];
+      mesh.visible = h > .12 && this.level === 0;
+      if (mesh.visible) material.color.setRGB(2.1, .05 + .46 * h ** 3, .012 + .05 * h ** 5).multiplyScalar(((h - .12) / .88) ** 1.5);
+    }
   }
 
   /** Above about 40 km/h the spokes smear instead of strobing. */

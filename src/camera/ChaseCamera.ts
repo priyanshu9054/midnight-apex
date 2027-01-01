@@ -5,6 +5,8 @@ import { eyesOf } from '../car/garage';
 import { clamp, clamp01, damp, dampAngle, lerp, smoothstep } from '../util/math';
 
 const modes = ['chase', 'hood', 'bumper', 'cockpit'] as const;
+/** Metres of air the camera keeps between itself and a wall. */
+const MARGIN = .55;
 export type CameraMode = typeof modes[number];
 
 export interface CameraState {
@@ -39,6 +41,10 @@ export class ChaseCamera {
   /** Lie of the land under the camera, smoothed. */
   private readonly land = { set: false, height: 0, target: 0, pitch: 0 };
   private stretch = 0;
+  /** Share of the way from the car to where the camera wants to be that it may use. 1 in the open. */
+  private room = 1;
+  /** Finds walls between two points, at the height of the road the car is on. */
+  sight?: (ax: number, az: number, bx: number, bz: number) => number;
   private tilt = 0;
   private time = 0;
   private readonly tmp = new THREE.Vector3();
@@ -54,6 +60,7 @@ export class ChaseCamera {
   reset(snapshot: CarSnapshot): void {
     this.velocity.set(0, 0, 0);
     this.yaw = snapshot.yaw;
+    this.room = 1;
     this.stretch = this.tilt = this.knock = this.shake = this.felt = 0;
     this.land.set = false;
     const { distance, height, lookAhead, lookHeight } = live.camera;
@@ -106,6 +113,7 @@ export class ChaseCamera {
     this.look.lerp(this.tmp, 1 - Math.exp(-c.rotationLag * 1.6 * dt));
 
     this.camera.position.copy(this.pos);
+    this.makeRoom(dt, s);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.look);
     // A touch of camera roll sells the cornering load.
@@ -113,6 +121,34 @@ export class ChaseCamera {
     this.applyShake(dt, speedT, state, 1);
 
     this.setFov(dt, lerp(c.fovBase, c.fovMax, easeFov(speedT, state.nitro)));
+  }
+
+  /** How far along the line from the car to this point the camera may stand, clear of any wall by a hand's width or two. */
+  private clear(s: CarSnapshot, x: number, z: number): number {
+    const length = Math.hypot(x - s.x, z - s.z);
+    if (!this.sight || length < .5) return 1;
+    // Looking a little further than the camera stands finds a wall it is about to touch.
+    const reach = (length + MARGIN) / length;
+    return clamp01(this.sight(s.x, s.z, s.x + (x - s.x) * reach, s.z + (z - s.z) * reach) * reach - MARGIN / length);
+  }
+
+  /**
+   * Where a wall, a pillar or a trunk comes between the camera and the car, close up and rise a little, as a
+   * cameraman would. In at once, out again slowly, so the view never bounces off a row of them.
+   */
+  private makeRoom(dt: number, s: CarSnapshot): void {
+    const p = this.camera.position, dx = p.x - s.x, dz = p.z - s.z;
+    const straight = this.clear(s, p.x, p.z);
+    // Glances to either side see a wall coming before it is in the way.
+    const sides = Math.min(...[-.24, .24].map(a => this.clear(s, s.x + dx * Math.cos(a) + dz * Math.sin(a), s.z + dz * Math.cos(a) - dx * Math.sin(a))));
+    const free = Math.min(straight, lerp(straight, sides, .6));
+    // Never faster than a quick step, so a trunk flying past nudges the view instead of snapping it.
+    this.room = free < this.room ? Math.max(damp(this.room, free, 15, dt), this.room - 2.1 * dt) : damp(this.room, free, 2.4, dt);
+    const share = Math.max(this.room, 1.9 / Math.max(2, Math.hypot(dx, dz)));
+    if (share > .995) return;
+    p.x = s.x + dx * share;
+    p.z = s.z + dz * share;
+    p.y += (1 - share) * .85;
   }
 
   /**
@@ -124,7 +160,8 @@ export class ChaseCamera {
     const c = live.camera;
     const put = (x: number, y: number, z: number, tx: number, ty: number, tz: number, fov: number, roll = 0) => {
       const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
-      this.camera.position.set(s.x + x * cos + z * sin, y, s.z - x * sin + z * cos);
+      const px = s.x + x * cos + z * sin, pz = s.z - x * sin + z * cos, free = this.clear(s, px, pz);
+      this.camera.position.set(s.x + (px - s.x) * free, y, s.z + (pz - s.z) * free);
       this.camera.up.set(0, 1, 0);
       this.camera.lookAt(s.x + tx * cos + tz * sin, ty, s.z - tx * sin + tz * cos);
       this.camera.rotateZ(roll);
@@ -145,9 +182,12 @@ export class ChaseCamera {
   }
 
   /** Slow orbit behind the results sheet. */
-  celebrate(s: CarSnapshot, time: number): void {
-    const a = s.yaw + 2.5 + time * .16, r = 5.6 + Math.sin(time * .21) * .7;
-    this.camera.position.set(s.x + Math.sin(a) * r, 1.05 + .35 * Math.sin(time * .17), s.z + Math.cos(a) * r);
+  celebrate(dt: number, s: CarSnapshot, time: number): void {
+    const a = s.yaw + 2.5 + time * .16, want = 5.6 + Math.sin(time * .21) * .7;
+    const ways = [-.35, 0, .35].map(d => this.clear(s, s.x + Math.sin(a + d) * want, s.z + Math.cos(a + d) * want));
+    this.room = damp(this.room, Math.min(...ways), 1.6, dt);
+    const r = want * Math.max(.42, Math.min(this.room, ways[1] + .03));
+    this.camera.position.set(s.x + Math.sin(a) * r, 1.05 + .35 * Math.sin(time * .17) + (1 - r / want) * .9, s.z + Math.cos(a) * r);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(s.x, .72, s.z);
     this.camera.fov = 46;

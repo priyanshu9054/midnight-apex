@@ -115,12 +115,41 @@
 #hud.open #hud-message:not(.signal) { top: calc(var(--edge) + 2.4em); }
 #hud.open #hud-split { top: calc(var(--edge) + 5.2em); }
 #hud-debug { font: normal 12px/1.4 monospace; margin-top: 1em; white-space: pre; text-transform: none; }
-#hud-map {
+/* The round map is one big button: it opens the map of the whole track. */
+#hud button { font: inherit; color: inherit; text-shadow: inherit; letter-spacing: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#hud-find {
   position: absolute;
   left: max(var(--edge), env(safe-area-inset-left));
   bottom: var(--floor);
   width: 12.9em;
   height: 12.9em;
+  border-radius: 50%;
+}
+#hud-find > span {
+  position: absolute;
+  left: 50%;
+  bottom: -.35em;
+  transform: translateX(-50%);
+  padding: .26em .95em .3em .6em;
+  font-size: 1.12em;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  white-space: nowrap;
+  color: #04121c;
+  text-shadow: none;
+  background: var(--accent);
+  border-radius: 1.2em;
+  box-shadow: 0 2px 10px #000a;
+}
+#hud-find kbd { color: #e9fbff; border-color: #04121c; background: #04121ce0; font-size: .82em; vertical-align: .06em; }
+#hud-find:hover #hud-map { border-color: var(--accent); }
+#hud-find:hover > span { background: #a5f1ff; }
+#hud-find:active > span { background: #fff; }
+#hud-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   border: 1px solid #bfcde56e;
   border-radius: 50%;
   box-shadow: inset 0 0 22px #020513f0, 0 0 14px #0007;
@@ -145,6 +174,14 @@
 #hud-chart h3 { margin: 0; font-size: 2em; line-height: 1; text-transform: uppercase; white-space: nowrap; }
 #hud-chart h3 i { font-size: .7em; color: #ff3d92; }
 #hud-chart p { margin: 0; font-size: 1.1em; color: #dbe6f5; white-space: pre; }
+#hud-chart p.go { color: #3df08c; font-size: 1.3em; line-height: 1; }
+#hud-chart p.go:empty { display: none; }
+#hud-chart p.go.wrong { color: #ff7a5c; }
+#hud-chart header { padding: 0 7.6em; }
+#hud-chart .close { position: absolute; top: .7em; right: .7em; padding: .5em .8em; text-transform: uppercase; letter-spacing: .04em; border: 1px solid #9fc4ee66; border-radius: .4em; background: #0b1626cc; }
+#hud-chart .close:hover { border-color: var(--accent); background: #12304a; }
+#hud-chart .close:active { background: #1d5577; }
+#hud.charting #hud-chart { pointer-events: auto; }
 #hud-chart canvas { display: block; width: 100%; height: 72vh; margin: .5em 0; }
 #hud-chart footer { display: flex; justify-content: center; gap: 1.6em; font-size: .95em; text-transform: uppercase; letter-spacing: .04em; }
 #hud-chart footer span::before { content: ''; display: inline-block; width: .7em; height: .7em; margin-right: .45em; border-radius: 50%; }
@@ -152,7 +189,8 @@
 #hud-chart footer .rival::before { background: #ff4f43; }
 #hud-chart footer .start::before { box-shadow: inset 0 0 0 .2em #ffcd2e; }
 #hud-chart footer .short::before { background: #31b8ff; height: .25em; border-radius: 1em; vertical-align: .2em; width: 1.3em; }
-#hud-chart footer span:last-child::before { display: none; }
+#hud-chart footer .ahead::before { background: #3df08c; height: .3em; border-radius: 1em; vertical-align: .18em; width: 1.3em; }
+#hud-chart footer .gate::before { background: #3df08c; border-radius: 0; transform: rotate(45deg) scale(.86); }
 /* On a tall or squarish screen there is no room beside the map, so it goes under the lap and the clock. */
 @media (max-aspect-ratio: 3/2) {
   #hud-chart { top: calc(max(var(--edge), 3.2vh) + 6.4em); }
@@ -164,7 +202,8 @@
 #hud-chart footer .held { display: none; color: #ffcd2e; }
 #hud.charting:has(> #hud-paused:not([hidden])) footer .held { display: inline; }
 #hud-chart footer .held::before { display: none; }
-#hud.charting > :is(.rankings, #hud-map, #hud-call, #hud-message:not(.signal), #hud-split, #hud-drift, #hud-slip, #hud-start) { opacity: 0; }
+#hud.charting > :is(#hud-find, #hud-call, #hud-message:not(.signal), #hud-split, #hud-drift, #hud-slip, #hud-start) { opacity: 0; }
+#hud.charting > #hud-find { visibility: hidden; }
 
 #hud-instruments {
   position: absolute;
@@ -387,12 +426,25 @@
 #hud th, #hud td { padding: .58em .35em; border-bottom: 1px solid #889ab83f; }
 #hud tr.player { background: #0075b496; box-shadow: inset 3px 0 var(--accent); }
 
+/* Beside the big map there is room for the running order, except on a narrow screen. */
+@media (max-aspect-ratio: 5/3) { #hud.charting > .rankings { opacity: 0; } }
+/* No room for the word as well as the cross. */
+@media (max-width: 700px) {
+  #hud-chart .close { min-width: 44px; min-height: 44px; padding: 0 .6em; }
+  #hud-chart .close > * { display: none; }
+  #hud-chart header { padding: 0 52px; }
+  #hud-chart footer { flex-wrap: wrap; gap: .3em 1.2em; }
+}
+#hud .keys button { text-transform: inherit; text-decoration: underline; text-underline-offset: .3em; text-decoration-color: #41dfff88; }
+#hud .keys button:hover { color: var(--accent); }
+
 @media (prefers-reduced-motion: reduce) {
   #hud *, #hud::before, #hud::after { animation: none !important; transition: none !important; }
 }
 
 @media (max-width: 960px), (max-height: 540px) {
-  #hud-instruments, #hud-map { font-size: .82em; }
+  #hud-instruments, #hud-find { font-size: .82em; }
+  #hud-find > span { font-size: 1.3em; }
   #hud .place { font-size: 1.6em; }
   #hud .rankings { width: 11.3em; }
   #hud ol { font-size: .91em; }
@@ -401,7 +453,8 @@
   #hud-track-help > span:nth-child(n+4) { display: none; }
 }
 @media (max-width: 700px) {
-  #hud-instruments, #hud-map { font-size: .67em; }
+  #hud-instruments, #hud-find { font-size: .67em; }
+  #hud-find > span { font-size: 1.5em; }
   #hud-start { left: 43%; }
   #hud-start > :last-child { display: none; }
   #hud-track-help { left: 28%; }

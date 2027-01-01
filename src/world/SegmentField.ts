@@ -136,6 +136,27 @@ export class SegmentField implements CollisionWorld {
     out.depth = bestDepth;
     return true;
   }
+
+  /** Share of the way from a to b before it leaves the drivable side of a wall. */
+  sight(ax: number, az: number, bx: number, bz: number): number {
+    if (!this.built) this.build();
+    const dx = bx - ax, dz = bz - az;
+    let free = 1;
+    for (let gx = Math.floor(Math.min(ax, bx) / CELL); gx <= Math.floor(Math.max(ax, bx) / CELL); gx++) {
+      for (let gz = Math.floor(Math.min(az, bz) / CELL); gz <= Math.floor(Math.max(az, bz) / CELL); gz++) {
+        for (const i of this.grid.get(cellKey(gx, gz)) ?? []) {
+          const s = this.segments[i];
+          // Only the way out counts. Coming back in from behind a wall is always free.
+          if (dx * s.nx + dz * s.nz >= 0) continue;
+          const ex = s.bx - s.ax, ez = s.bz - s.az, cross = dx * ez - dz * ex;
+          if (Math.abs(cross) < 1e-9) continue;
+          const t = ((s.ax - ax) * ez - (s.az - az) * ex) / cross, u = ((s.ax - ax) * dz - (s.az - az) * dx) / cross;
+          if (t >= 0 && t < free && u >= -.01 && u <= 1.01) free = t;
+        }
+      }
+    }
+    return free;
+  }
 }
 
 function cellKey(cx: number, cz: number): number {

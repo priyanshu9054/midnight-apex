@@ -55,6 +55,10 @@ export function inksFor(paint: number): Inks {
   };
 }
 
+/** Numbers round the speedometer, and where its dial and the rev counter sit on the sheet: middle and radius in pixels. */
+export const SPEEDO = [0, 40, 80, 120, 160, 200, 240, 280, 320];
+export const DIALS = { width: 1024, height: 576, speed: [350, 172, 158], revs: [686, 172, 158], from: Math.PI * .78, sweep: Math.PI * 1.44 } as const;
+
 /** Backlit dials, the gauge screen and the radio of the R34, on one sheet. */
 export function makeDials(): THREE.Texture {
   const key = 'dials', ready = cache.get(key);
@@ -62,12 +66,12 @@ export function makeDials(): THREE.Texture {
   const [c, g] = canvas(1024, 576);
   g.fillStyle = '#06070a'; g.fillRect(0, 0, 1024, 576);
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  const dial = (x: number, y: number, r: number, marks: string[], name: string, needle: number, red: number) => {
-    const from = Math.PI * .78, sweep = Math.PI * 1.44;
+  const dial = (x: number, y: number, r: number, marks: string[], name: string, needle: number | null, red: number) => {
+    const { from, sweep } = DIALS;
     const face = g.createRadialGradient(x, y, r * .1, x, y, r); face.addColorStop(0, '#171b22'); face.addColorStop(1, '#0a0c10');
     g.fillStyle = face; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     g.strokeStyle = '#59616e'; g.lineWidth = r * .035; g.stroke();
-    g.strokeStyle = '#ff2a1c'; g.lineWidth = r * .07; g.beginPath(); g.arc(x, y, r * .9, from + sweep * red, from + sweep); g.stroke();
+    if (red < 1) { g.strokeStyle = '#ff2a1c'; g.lineWidth = r * .07; g.beginPath(); g.arc(x, y, r * .9, from + sweep * red, from + sweep); g.stroke(); }
     const n = (marks.length - 1) * 5;
     for (let i = 0; i <= n; i++) {
       const a = from + sweep * i / n, big = i % 5 === 0;
@@ -77,13 +81,15 @@ export function makeDials(): THREE.Texture {
     g.fillStyle = '#eef4ff'; g.font = `600 ${r * .17}px "Helvetica Neue",Arial,sans-serif`;
     marks.forEach((m, i) => { const a = from + sweep * i / (marks.length - 1); g.fillText(m, x + Math.cos(a) * r * .62, y + Math.sin(a) * r * .62); });
     g.fillStyle = '#9fb4d0'; g.font = `600 ${r * .11}px "Helvetica Neue",Arial,sans-serif`; g.fillText(name, x, y + r * .42);
+    // The speed and the revs move, so their needles are parts of the car.
+    if (needle === null) return;
     const a = from + sweep * needle;
     g.strokeStyle = '#ff3a22'; g.lineWidth = r * .045; g.beginPath(); g.moveTo(x - Math.cos(a) * r * .14, y - Math.sin(a) * r * .14); g.lineTo(x + Math.cos(a) * r * .84, y + Math.sin(a) * r * .84); g.stroke();
     g.fillStyle = '#20242b'; g.beginPath(); g.arc(x, y, r * .11, 0, 7); g.fill();
   };
   dial(118, 190, 92, ['C', '', 'H'], 'WATER', .48, .86);
-  dial(350, 172, 158, ['0', '20', '40', '60', '80', '100', '120', '140', '160', '180'], 'km/h', .0, 2);
-  dial(686, 172, 158, ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], 'x1000 r/min', .1, .8);
+  dial(350, 172, 158, SPEEDO.map(String), 'km/h', null, 2);
+  dial(686, 172, 158, ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], 'x1000 r/min', null, .8);
   dial(912, 190, 92, ['E', '', 'F'], 'FUEL', .72, 2);
   g.fillStyle = '#ffb040'; g.font = '600 20px Menlo,monospace'; g.fillText('034 200', 350, 284);
   // The screen: a trace of boost and a row of bars.
@@ -316,21 +322,24 @@ export function tyreTextures() {
     h.beginPath(); h.moveTo(x, top); h.lineTo(x + 26, H * .38); h.moveTo(x + 14, H * .47); h.lineTo(x - 6, H * .53);
     h.moveTo(x + 26, H * .62); h.lineTo(x, bottom); h.stroke();
   }
-  // Outer wall runs from the shoulder at .72 to the bead at 1, so the canvas is upside down there.
-  for (const [ctx, ink] of [[g, '#8f9297'], [h, '#f0f0f0']] as const) {
-    ctx.save();
+  // The outer wall runs from the shoulder at .71 down to the bead at the bottom edge, and is read from its other side.
+  const wall = (y: number) => H * (.71 + .29 * y);
+  g.fillStyle = '#121317'; g.fillRect(0, wall(0), W, H); g.fillRect(0, 0, W, top);
+  for (const [ctx, ink] of [[g, '#aeb2b8'], [h, '#f4f4f4']] as const) {
     ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let i = 0; i < 2; i++) {
-      ctx.save(); ctx.translate(W * (.25 + .5 * i), H * .125); ctx.scale(-1, -1);
-      ctx.font = '900 italic 66px "Arial Black","Helvetica Neue",sans-serif'; ctx.fillText('MIDNIGHT  R', 0, 0);
-      ctx.restore();
-      ctx.save(); ctx.translate(W * (i ? .99 : .5), H * .125); ctx.scale(-1, -1);
-      ctx.font = '700 26px "Helvetica Neue",sans-serif'; ctx.fillText('265/35 ZR18', 0, 0); ctx.restore();
+    const write = (text: string, x: number, y: number, font: string) => { ctx.save(); ctx.translate(W * x, wall(y)); ctx.scale(-1, 1); ctx.font = font; ctx.fillText(text, 0, 0); ctx.restore(); };
+    for (const half of [0, .5]) {
+      write('MIDNIGHT  R', .25 + half, .47, '900 italic 74px "Arial Black","Helvetica Neue",sans-serif');
+      ctx.globalAlpha = .6;
+      write('265/35 ZR18  97Y', half + .03, .36, '700 25px "Helvetica Neue",sans-serif');
+      write('TUBELESS · STEEL BELTED', half + .03, .62, '600 17px "Helvetica Neue",sans-serif');
+      ctx.globalAlpha = 1;
     }
-    ctx.restore();
   }
-  h.strokeStyle = '#a8a8a8'; h.lineWidth = 3;
-  for (const y of [.03, .24, .76, .97]) { h.beginPath(); h.moveTo(0, H * y); h.lineTo(W, H * y); h.stroke(); }
+  // Fine ribs round the shoulder and a ridge that guards the rim.
+  h.strokeStyle = '#a0a0a0'; h.lineWidth = 3;
+  for (let x = 0; x < W; x += 12) { h.beginPath(); h.moveTo(x, wall(.02)); h.lineTo(x + 5, wall(.13)); h.stroke(); }
+  for (const y of [wall(.16), wall(.80), wall(.90), H * .03, H * .24]) { h.beginPath(); h.moveTo(0, y); h.lineTo(W, y); h.stroke(); }
   const map = texture(c), bump = texture(b, false);
   for (const t of [map, bump]) t.wrapS = THREE.RepeatWrapping;
   return { map, bump };

@@ -22,6 +22,11 @@ export interface SoundState {
   hidden: boolean;
   /** Sitting inside, with the glass between you and the street. */
   cabin: boolean;
+  /** How closed in the place is, 0 to 1. Left out, the city's tunnel is looked for. */
+  enclosed?: number;
+  /** Water under the wheels, 0 to 1, and a lamp that broke this very frame. */
+  splash?: number;
+  shatter?: boolean;
 }
 
 /**
@@ -121,7 +126,7 @@ export class Mix {
   private readonly squeal: { osc: OscillatorNode[]; level: GainNode; filter: BiquadFilterNode };
   private readonly whine: { osc: OscillatorNode; level: GainNode };
   private stands: { at: THREE.Vector3; pan: PannerNode; level: GainNode }[] = [];
-  private readonly seen = { gear: 1, impact: 0, nitro: false, blowoff: 0, count: 9, crash: 0, gas: -9 };
+  private readonly seen = { gear: 1, impact: 0, nitro: false, blowoff: 0, count: 9, crash: 0, gas: -9, splash: 0 };
   private readonly eye = new THREE.Vector3();
   private readonly ahead = new THREE.Vector3();
 
@@ -172,6 +177,7 @@ export class Mix {
     this.whine = { osc: whine.osc[0], level: whine.level };
     const squeal = this.stack('sawtooth', 3, 'bandpass');
     this.squeal = { ...squeal, filter: squeal.filter! };
+    Mix.current = this;
     void crowdBuffer(c.sampleRate).then(buffer => this.seat(buffer));
   }
 
@@ -227,9 +233,23 @@ export class Mix {
     return p;
   }
 
-  /** Two banks at the start line and one on each footbridge. */
+  /** Where the crowd is loudest: place and seconds into the recording. The city's: two banks at the start line and one on each footbridge. */
+  private static current?: Mix;
+  static stands = [[10.5, 1.6, -200, 0], [-10.5, 1.6, -200, 2.3], [0, 8.5, -122, 4.1], [0, 8.5, 105, 1.2]];
+  /** Another map brings its own banks: both sides of its start line. */
+  static gather(x: number, z: number, yaw: number): void {
+    const c = Math.cos(yaw), s = Math.sin(yaw), y = streetHeight(x, z) + 1.6;
+    Mix.stands = [1, -1].flatMap(side => [6, 24].map((ahead, i) => [x + c * 10.5 * side + s * ahead, y, z - s * 10.5 * side + c * ahead, (side + 1) * 1.3 + i * 2.1]));
+    // The mix may have been running since the menus.
+    Mix.current?.stands.forEach((stand, i) => {
+      const [px, py, pz] = Mix.stands[i];
+      stand.at.set(px, py, pz);
+      place(stand.pan.positionX, px); place(stand.pan.positionY, py); place(stand.pan.positionZ, pz);
+    });
+  }
+
   private seat(buffer: AudioBuffer): void {
-    for (const [x, y, z, offset] of [[10.5, 1.6, -200, 0], [-10.5, 1.6, -200, 2.3], [0, 8.5, -122, 4.1], [0, 8.5, 105, 1.2]]) {
+    for (const [x, y, z, offset] of Mix.stands) {
       const source = this.context.createBufferSource(), level = this.context.createGain(), pan = this.panner(9, 1.5);
       source.buffer = buffer;
       source.loop = true;
@@ -314,14 +334,16 @@ export class Mix {
     to(this.master.gain, silent ? 0 : .46 * (volume / .7) ** 1.6, .03);
     if (silent) return;
     to(this.glass.frequency, s.cabin ? 2600 : 18000, .1);
-    const covered = car.x > 105 && car.z > tunnelEnd - 4 && car.z < tunnelStart + 4;
-    to(this.echo.gain, covered ? .62 : .055, .15);
+    const covered = s.enclosed ?? +(car.x > 105 && car.z > tunnelEnd - 4 && car.z < tunnelStart + 4);
+    to(this.echo.gain, .055 + .565 * covered, .15);
 
     // ---- when the player's car may be heard: on the gas and rolling. A gear change lifts for a moment; that is no pause.
     const load = car.onThrottle, gas = load > .08 || car.nitroActive, rolling = clamp01((car.speed - .5) / 2);
     if (gas) seen.gas = t;
-    const live = t - seen.gas < .22 && rolling > 0 && !race?.finished;
-    to(this.own.gain, live ? rolling : 0, live ? .05 : .09);
+    // The last three seconds before the lights go out belong to the engines and the crowd.
+    const start = race && race.countdown > 0 && race.countdown < 3.2 ? 1 : 0;
+    const live = (t - seen.gas < .22 && rolling > 0 && !race?.finished) || (!!start && gas);
+    to(this.own.gain, live ? Math.max(rolling, start * .8) : 0, live ? .05 : .09);
 
     // ---- the player's engine
     const v = this.player, revs = clamp01(car.rpm / car.spec.limiter);
@@ -354,7 +376,11 @@ export class Mix {
     const wander = Math.sin(t * 23) * .5 + Math.sin(t * 37.7) * .5;
     to(this.loops.road.level.gain, .10 * speed ** .6 + (car.traction < .8 ? .5 * speed : 0), .06);
     to(this.loops.road.filter.frequency, 170 + 420 * speed, .06);
-    to(this.loops.spray.level.gain, .060 * speed ** 1.2, .08);
+    const splash = s.splash ?? 0;
+    to(this.loops.spray.level.gain, .060 * speed ** 1.2 + .34 * splash, splash > seen.splash ? .015 : .09);
+    if (splash > .35 && seen.splash < .12) this.burst({ hz: 1700, to: 500, q: .5, attack: .012, seconds: .34, level: .34 * splash });
+    seen.splash = splash;
+    if (s.shatter) for (const hz of [2900, 4300, 5900, 7600]) { this.burst({ hz: hz * (.9 + Math.random() * .2), q: 9, seconds: .10 + Math.random() * .25, level: .5 }); this.tone(hz * (.9 + Math.random() * .2), .12 + Math.random() * .2, .03, Math.random() * .09, 'sine', .98); }
     to(this.loops.wind.level.gain, .30 * speed ** 2.3, .1);
     to(this.loops.wind.filter.frequency, 420 + 1100 * speed + 60 * Math.sin(t * 1.7), .1);
     to(this.loops.skid.level.gain, .30 * grip, .05);
@@ -388,7 +414,7 @@ export class Mix {
     this.rivals.forEach((r, i) => {
       const other = race.drivers[i + 1].car, dx = other.x - this.eye.x, dz = other.z - this.eye.z, d = Math.hypot(dx, dz) || 1;
       // Only cars that are close and under way. Waiting on the grid they leave it to the music.
-      const near = d < EARSHOT && other.speed > .5 && !race.finished;
+      const near = d < EARSHOT && (other.speed > .5 || !!start) && !race.finished;
       to(r.on, near ? 1 : 0, .05);
       if (!near) { to(r.gain.gain, 0, .12); return; }
       // Doppler: closing cars sound sharper, departing ones flatter.
@@ -396,7 +422,7 @@ export class Mix {
       to(r.rpm, Math.max(700, other.rpm) * clamp(343 / (343 + closing), .8, 1.25), .02);
       to(r.load, other.onThrottle, .03);
       to(r.boost, other.boost, .06);
-      to(r.gain.gain, (.42 + .2 * other.onThrottle) * clamp01((EARSHOT - d) / FADE) * clamp01(other.speed / 3), .06);
+      to(r.gain.gain, (.42 + .2 * other.onThrottle) * clamp01((EARSHOT - d) / FADE) * Math.max(clamp01(other.speed / 3), start * (.25 + .75 * other.onThrottle)), .06);
       standAt(other.deck);
       place(r.pan!.positionX, other.x); place(r.pan!.positionY, .5 + streetHeight(other.x, other.z)); place(r.pan!.positionZ, other.z);
       if (other.backfire > r.popped + .02) r.node.port.postMessage(.4 + Math.random() * .4);
@@ -410,7 +436,7 @@ export class Mix {
     }
     seen.count = count;
     // The crowd is for driving past, not for waiting in front of.
-    const hype = race.finished ? 0 : (race.countdown > -7 ? 1.15 : .7) * rolling;
+    const hype = race.finished ? 0 : Math.max((race.countdown > -7 ? 1.15 : .7) * rolling, start * 1.25);
     for (const stand of this.stands) to(stand.level.gain, .62 * hype * (.86 + .14 * Math.sin(t * .8 + stand.at.z)), .5);
     s.events.forEach(event => this.announce(event));
   }

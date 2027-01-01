@@ -10,6 +10,11 @@ import {
   type Frame,
 } from './roadkit';
 import { buildBlock, buildTowers, createCityMaterials, emptyBuckets, finishBlocks } from './buildings';
+import { hanging, type HazeLamp } from '../core/DepthFx';
+import { lattice, pressed } from './island/build';
+import { dice } from './island/dice';
+import { streetLife } from './streetlife';
+import { deepen, weathered } from './surfaces';
 import { buildDressing } from './dressing';
 import { makeNoiseTexture } from '../car/geometry/textures';
 import { PALETTE, buildContainerYard, buildCranes, buildFloodMasts } from './dockyard';
@@ -26,6 +31,12 @@ export interface DistrictBuild {
   length: number;
   /** Swap the simple parked cars for the detailed ones once their models are in. */
   loadFleet: () => Promise<void>;
+  /** The lamps that show in damp air. */
+  haze: HazeLamp[];
+  /** Everything lying about, and whether there is room to stand between it. */
+  loadClutter: () => Promise<void>;
+  clear: (x: number, z: number) => boolean;
+  updateLife: (dt: number, eye: THREE.Vector3) => void;
   stats: { barrierSegments: number; draws: number };
 }
 
@@ -108,9 +119,10 @@ export function buildStreetDistrict(): DistrictBuild {
   const pavement = new THREE.Mesh(
     grade(mergeAll(paveParts)!),
     new THREE.MeshStandardMaterial({
-      color: 0x505260, map: paving(), roughness: 0.29, metalness: 0.26, side: THREE.DoubleSide,
+      color: 0x505260, ...paving(), roughness: 0.29, metalness: 0.26, side: THREE.DoubleSide,
     }),
   );
+  pavement.material.onBeforeCompile = shader => deepen(shader, .045);
   pavement.name = 'pavement';
   pavement.receiveShadow = true;
   group.add(pavement);
@@ -121,16 +133,17 @@ export function buildStreetDistrict(): DistrictBuild {
   const total = frames[frames.length - 1].distance;
 
   // Hero boulevard: the long run heading up +Z on the west side of the block.
-  const junctionDistances = crossings.map(z => distanceAtZ(frames,z));
+  const junctionDistances = crossings.map(z => distanceAtZ(frames, z, false, boulevardEnd)), last = distanceAtZ(frames, crossings[0], true);
   for (const side of [-1,1]) {
     let from = 6;
-    for (const to of [...junctionDistances, boulevardEnd-12]) {
+    // Up to each side street, on from the garages beside it, and after the last one round the bends to the tunnel.
+    for (const to of [...junctionDistances, last]) {
       buildBlock(frames, {
         setback: BUILDING_LINE, side,
         minHeight: 17, maxHeight: 53,
         minWidth: 16, maxWidth: 30,
         shopChance: 0.94, neonChance: 0.85, gap: 2.4,
-        startDistance: from, endDistance: to-8,
+        startDistance: from, endDistance: to-8, fit: true,
       }, buckets, rng);
       from = to+29;
     }
@@ -164,6 +177,7 @@ export function buildStreetDistrict(): DistrictBuild {
   const lamps: THREE.Vector3[] = [];
   group.add(buildStreetLights(frames, lamps));
   const { port, junctions } = buildExpressway(lamps);
+  const haze = lamps.map(l => l.x === 122 && l.z >= tunnelEnd && l.z <= tunnelStart ? hanging(l.x, l.y + .6, l.z, 0x58a8ff, .8, .1) : hanging(l.x, l.y, l.z, 0xff9a48));
   group.add(port,junctions);
   const moon = new THREE.DirectionalLight(0xaabfe2, .34);
   moon.castShadow = true;
@@ -187,6 +201,8 @@ export function buildStreetDistrict(): DistrictBuild {
       child.traverse(object => object.layers.enable(1));
     }
   }
+  const life = streetLife(circuit);
+  group.add(life.group);
   const reflection = wetRoad(roadGeo);
   // Shift the mirror plane to the local road elevation while keeping its ribbon
   // in world space. The Reflector's local Z axis points up after rotation.
@@ -207,6 +223,10 @@ export function buildStreetDistrict(): DistrictBuild {
 
   return {
     group,
+    haze,
+    clear: life.clear,
+    loadClutter: life.load,
+    updateLife: life.update,
     async loadFleet() {
       fleet = await modelFleet(spots);
       simple.forEach(o => { o.visible = false; });
@@ -277,20 +297,14 @@ function groundPlane(): THREE.BufferGeometry {
   return g;
 }
 
+/** Concrete slabs, four by four: each at its own height and shade, with worn corners and open joints. */
 function paving() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#282b36';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = ['#a1a1a6', '#b2b3bf', '#939496'][i % 3];
-    ctx.fillRect(i%4*64, Math.floor(i/4)*64, 63, 63);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
+  const rng = dice(91), cloud = lattice(rng, 6, 6), fine = lattice(rng, 120, 120), chip = lattice(rng, 30, 30), lie = Array.from({ length: 16 }, () => rng()), shade = Array.from({ length: 16 }, () => rng());
+  return pressed(512, 512, 7, (u, v) => {
+    const i = Math.floor(u * 4), j = Math.floor(v * 4), f = u * 4 - i, g = v * 4 - j, k = j * 4 + i, edge = Math.min(f, 1 - f, g, 1 - g), worn = .012 + .018 * Math.max(0, chip(u, v) - .55);
+    const slab = THREE.MathUtils.smoothstep(edge, worn * .55, worn + .012), tone = (.27 + .16 * shade[k]) * (.74 + .46 * cloud(u, v)) * (.90 + .22 * (fine(u, v) - .5)) * (.07 + .93 * slab);
+    return { high: slab * (.80 + .20 * lie[k]) + .04 * fine(u, v) * slab, tone: [tone, tone * .99, tone * 1.03] };
+  });
 }
 
 function tiledNoise(repeat: number): THREE.Texture {
@@ -432,9 +446,9 @@ function buildOverpass(): THREE.Group {
     parts.push(cap);
   }
 
-  out.add(new THREE.Mesh(mergeAll(parts)!, new THREE.MeshStandardMaterial({
-    color: 0x2b2e35, roughness: 0.93, metalness: 0.03,
-  })));
+  const stone = new THREE.MeshStandardMaterial({ color: 0x2b2e35, roughness: 0.93, metalness: 0.03 });
+  stone.onBeforeCompile = shader => weathered(shader);
+  out.add(new THREE.Mesh(mergeAll(parts)!, stone));
 
   // Sodium strip along the underside: the signature look of a road underpass.
   const strip = new THREE.BoxGeometry(148, 0.16, 0.5);
