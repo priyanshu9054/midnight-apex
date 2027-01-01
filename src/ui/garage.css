@@ -107,8 +107,13 @@
   bottom: calc(var(--edge) + 1.5em);
   height: var(--tile);
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  /* One row for the whole collection. Where it does not fit, it scrolls to the car in hand. */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(6.4em, 1fr);
   gap: 5px;
+  padding: 0 .5em;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 #garage .car {
   position: relative;
@@ -123,8 +128,8 @@
   inset: 13% -4% auto;
   width: 108%;
   height: 92%;
-  object-fit: cover;
-  object-position: 50% 58%;
+  object-fit: contain;
+  object-position: 50% 62%;
   transform: skewX(8deg);
   opacity: 0;
   filter: brightness(.62) saturate(.85);

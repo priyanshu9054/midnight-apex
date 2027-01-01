@@ -269,7 +269,7 @@ export class HUD {
             <span><kbd>M</kbd> Transmission</span><span><kbd>Q / E</kbd> Shift down / up</span>
             <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
             <p class="how">To drift: steer, tap <kbd>Space</kbd> and stay on the gas. Steer in for more angle, steer out for less, and keep the arrow in the green.</p>
-            <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, CC BY 4.0</p>
+            <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, BedoyaCamilo, Nick Broad, shindedhirendra780, Emmanual Robinson Jr., mk2design, CC BY 4.0</p>
         </div>
           <div><kbd>Esc</kbd> Resume</div>
         </div>

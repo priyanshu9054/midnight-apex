@@ -1,6 +1,6 @@
 # Midnight Apex
 
-A night street race in the browser: pick one of six tuned cars and race seven
+A night street race in the browser: pick one of twelve cars and race seven
 rivals on wet asphalt, under neon, with nitro and drifting. Built with Vite,
 TypeScript and three.js.
 
@@ -10,10 +10,15 @@ results; `C` on the start screen changes it, and it is only kept in your browser
 `H` brings you back to the tracks, `V` to the garage, and `G` jumps straight to the
 other track.
 
-In the garage you choose the car, one of 12 paints, and plain paint or one of seven
-sets of graphics. Each car keeps its own look between visits. The cars really drive
+In the garage you choose the car, one of 15 paints, and plain paint or one of seven
+sets of graphics. Nine cars also have a signature look of their own, and the Charger,
+the Daytona and the Lykan wear one colour. Each car keeps its look between visits. The cars really drive
 differently, and the bars show measured figures. If you take a rival's car, that
 rival drives a Skyline R34 instead.
+
+Six of the cars are tuned Japanese street cars. The others are visitors: a 1970 Charger R/T,
+a 1969 Charger Daytona, a 1967 Mustang fastback, a Lykan HyperSport, an S2000 and an Eclipse. Thirteen
+rivals share them out, and seven turn up for each race, so the grid is different every time.
 
 - **Bayside**, the night city: a 1.48 km lap with a three-lap circuit and a one-way sprint.
 - **Aoba Island**, open country by day: one 5.7 km stage over hills, coast, a village
@@ -36,7 +41,7 @@ Other scripts:
 ```bash
 npm run build        # typecheck + production build
 npm run sim          # headless check of acceleration, braking, cornering and drifting
-npm run sim:race     # headless eight-car race with nobody at the wheel (add -- island, a car such as supra, or both)
+npm run sim:race     # headless eight-car race with nobody at the wheel (add -- and any of: island, a car such as supra, a number for other rivals)
 node art/scripts/make_music.mjs  # re-render the soundtrack (macOS)
 node tools/smoke.mjs # drives the game in real Chrome, screenshots to shots/
 ```
@@ -119,6 +124,7 @@ src/
     CarModel.ts        loads the cars; paint, lamps, glass, levels of detail
     CarEffects.ts      underglow, contact shadow, lamp glare, exhaust flame
     garage.ts          the cars you can pick, paints, graphics, and your saved choices
+    signatures.ts      the graphics drawn for one car only, from the side and from above
     ProceduralCar.ts   the code-built car, used if no model loads
   camera/ChaseCamera.ts  chase, hood, bumper, cockpit, grid walk, finish orbit
   world/
@@ -172,7 +178,7 @@ its resolution, and takes it back if that does not help.
 
 ## Assets
 
-The six race cars are adapted from CC BY 4.0 models; everything else is made by
+The race cars are adapted from CC BY 4.0 models; everything else is made by
 the scripts and code in this repository. Authors, links and terms are in
 [CREDITS.md](CREDITS.md), and the model contract is in
 [art/README.md](art/README.md).

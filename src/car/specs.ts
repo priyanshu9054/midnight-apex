@@ -96,6 +96,66 @@ const r32: CarSpec = {
   gears: [3.214, 1.925, 1.302, 1.0, .752], final: 4.55, dragArea: 1.16, brakeBias: .60, ride: 2.1, cylinders: 6,
 };
 
+/** Big block and a long nose: pulls from nothing, needs room to stop, and the tail is always an option. */
+const charger: CarSpec = {
+  id: 'charger', name: 'Charger R/T', model: 'charger', drive: 'RWD', rearSplit: 1,
+  mass: 1640, inertia: 2480, frontAxle: 1.43, rearAxle: 1.50, track: 1.56, comHeight: .48, tyreRadius: .337,
+  frontGrip: 1.90, rearGrip: 1.92,
+  torque: [[800, 470], [1800, 620], [2800, 720], [3800, 750], [4800, 710], [5600, 620], [6300, 480], [6700, 240]],
+  idle: 800, shiftUp: 6000, limiter: 6500, spool: .06,
+  gears: [2.90, 1.88, 1.34, 1.0, .78], final: 3.55, dragArea: 1.16, brakeBias: .60, ride: 1.85, cylinders: 8,
+};
+
+/** Shorter and lighter than the Charger, with a small block that likes to rev. */
+const mustang: CarSpec = {
+  id: 'mustang', name: 'Mustang Fastback', model: 'mustang', drive: 'RWD', rearSplit: 1,
+  mass: 1420, inertia: 1980, frontAxle: 1.30, rearAxle: 1.443, track: 1.60, comHeight: .45, tyreRadius: .325,
+  frontGrip: 1.94, rearGrip: 1.95,
+  torque: [[850, 360], [2000, 490], [3200, 590], [4300, 620], [5200, 590], [6000, 520], [6700, 410], [7100, 210]],
+  idle: 850, shiftUp: 6400, limiter: 6900, spool: .06,
+  gears: [2.95, 1.94, 1.38, 1.03, .80], final: 3.70, dragArea: 1.14, brakeBias: .59, ride: 2.05, cylinders: 8,
+};
+
+/** Engine behind the seats: the most grip and the least forgiveness. */
+const lykan: CarSpec = {
+  id: 'lykan', name: 'Lykan HyperSport', model: 'lykan', drive: 'RWD', rearSplit: 1,
+  mass: 1440, inertia: 1780, frontAxle: 1.42, rearAxle: 1.205, track: 1.58, comHeight: .40, tyreRadius: .345,
+  frontGrip: 1.94, rearGrip: 2.00,
+  torque: [[900, 210], [2200, 370], [3200, 560], [4200, 660], [5400, 670], [6400, 630], [7200, 540], [7800, 400], [8200, 200]],
+  idle: 950, shiftUp: 7400, limiter: 8000, spool: .48,
+  gears: [3.60, 2.24, 1.58, 1.21, .96, .78], final: 4.05, dragArea: 1.25, brakeBias: .56, ride: 2.45, cylinders: 6,
+};
+
+/** The Charger with a wind-tunnel nose: heavier still, and nothing on the grid slips through the air like it. */
+const daytona: CarSpec = {
+  id: 'daytona', name: 'Charger Daytona', model: 'daytona', drive: 'RWD', rearSplit: 1,
+  mass: 1690, inertia: 2620, frontAxle: 1.46, rearAxle: 1.512, track: 1.62, comHeight: .48, tyreRadius: .330,
+  frontGrip: 1.89, rearGrip: 1.96,
+  torque: [[800, 460], [1800, 610], [2800, 710], [3800, 745], [4800, 715], [5600, 630], [6300, 490], [6700, 240]],
+  idle: 800, shiftUp: 6000, limiter: 6500, spool: .06,
+  gears: [2.80, 1.84, 1.30, .96, .73], final: 3.45, dragArea: 1.0, brakeBias: .60, ride: 1.85, cylinders: 8,
+};
+
+/** Light, short and naturally aspirated: no shove until the top of the dial, then it sings. */
+const s2000: CarSpec = {
+  id: 's2000', name: 'S2000', model: 's2000', drive: 'RWD', rearSplit: 1,
+  mass: 1180, inertia: 1480, frontAxle: 1.19, rearAxle: 1.21, track: 1.50, comHeight: .43, tyreRadius: .316,
+  frontGrip: 1.99, rearGrip: 2.00,
+  torque: [[1000, 155], [2500, 210], [4000, 250], [5500, 280], [6500, 325], [7600, 340], [8400, 322], [9000, 268], [9400, 135]],
+  idle: 1000, shiftUp: 8700, limiter: 9200, spool: .07,
+  gears: [3.13, 2.05, 1.48, 1.16, .94, .78], final: 4.75, dragArea: 1.02, brakeBias: .58, ride: 2.35, cylinders: 4,
+};
+
+/** Four driven wheels and one big turbo: nothing for a moment, then all of it at once. */
+const eclipse: CarSpec = {
+  id: 'eclipse', name: 'Eclipse', model: 'eclipse', drive: 'AWD', rearSplit: .55,
+  mass: 1430, inertia: 1900, frontAxle: 1.11, rearAxle: 1.40, track: 1.50, comHeight: .45, tyreRadius: .342,
+  frontGrip: 1.90, rearGrip: 1.89,
+  torque: [[900, 150], [2400, 245], [3400, 405], [4300, 505], [5400, 508], [6400, 470], [7200, 395], [7800, 290], [8200, 140]],
+  idle: 900, shiftUp: 7300, limiter: 7900, spool: .44,
+  gears: [3.083, 1.950, 1.390, 1.040, .820, .670], final: 4.70, dragArea: 1.06, brakeBias: .61, ride: 2.3, cylinders: 4,
+};
+
 /** The front-wheel-drive entry: an Evolution shell on a light road-car driveline. */
 const lancer: CarSpec = {
   ...evo, id: 'lancer', name: 'Lancer GT', drive: 'FWD', rearSplit: 0,
@@ -104,7 +164,7 @@ const lancer: CarSpec = {
   spool: .26, dragArea: 1.04, brakeBias: .68, final: 4.55,
 };
 
-export const SPECS = { r34, supra, rx7, evo, s15, r32, lancer };
+export const SPECS = { r34, supra, rx7, evo, s15, r32, lancer, charger, mustang, lykan, daytona, s2000, eclipse };
 export type SpecId = keyof typeof SPECS;
 
 /** Full-boost torque in newton metres at a given engine speed. */

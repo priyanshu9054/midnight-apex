@@ -1,6 +1,6 @@
 /**
  * Headless race: eight cars, three laps, no graphics. Run with: npm run sim:race, with -- island for the island stage,
- * and with the name of a car, such as -- supra, to see the field when the player brings that one.
+ * and with the name of a car, such as -- supra, to see the field when the player brings that one. A number draws a different set of rivals.
  * The player's car is driven by the same code as the rivals so the field can be judged as a whole.
  */
 import { CarPhysics } from '../src/car/CarPhysics';
@@ -15,7 +15,10 @@ declare const process: { argv: string[] };
 const DT = 1 / live.sim.hz;
 const circuit = process.argv.includes('island') ? buildStage() : buildCircuit();
 const mine = process.argv.slice(2).find((a): a is keyof typeof SPECS => a in SPECS) ?? 'r34';
-const ROSTER = lineup(mine);
+// The same number always draws the same rivals.
+let seed = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) ?? 1);
+const luck = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const ROSTER = lineup(mine, '', luck);
 const race = new Race(circuit, new CarPhysics(SPECS[mine]), ROSTER);
 const idle = { steer: 0, throttle: .62, brake: 0, handbrake: false, nitro: false };
 const drive = (race as unknown as { drive(e: unknown, dt: number): typeof idle }).drive.bind(race);

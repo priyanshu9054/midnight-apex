@@ -4,7 +4,7 @@ import { SPECS } from '../car/specs';
 import { live } from '../config/tuning';
 import { angleDelta, clamp, clamp01, lerp, moveTowards } from '../util/math';
 import type { RaceView } from '../ui/HUD';
-import { ROSTER, type Racer, type Style } from './roster';
+import type { Racer, Style } from './roster';
 
 /** Metres between the points a lap is measured by. */
 const SPACING = 2.47;
@@ -37,6 +37,9 @@ class Entry {
   lastLap = 0;
   finish: number | null = null;
   stuck = 0;
+  /** Seconds left of backing away from something, and whether that has been tried since the car last got going. */
+  back = 0;
+  backed = false;
   /** Speed this driver will carry at each point of the lap. */
   pace!: Float32Array;
   readonly controls: DriverInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
@@ -90,7 +93,7 @@ export class Race {
   /** Player's position, 1 to 8. */
   get position() { return this.place; }
 
-  constructor(private readonly venue: Venue, player: CarPhysics, private readonly field: Racer[] = ROSTER) {
+  constructor(private readonly venue: Venue, player: CarPhysics, private readonly field: Racer[]) {
     const { curve, spawn: start, clearance, length } = venue;
     this.count = Math.round(length / SPACING / GATES) * GATES;
     this.stepSize = length / this.count;
@@ -156,8 +159,11 @@ export class Race {
     const surface = (i: number) => this.venue.gripAt?.((this.origin + i * this.stepSize) % this.venue.length) ?? 1;
     for (let i = 0; i < this.count; i++) pace[i] = Math.min(88, Math.sqrt(grip * surface(i) / Math.max(Math.abs(this.curvature[i]), 1e-4)));
     for (let i = 2 * this.count - 1; i >= 0; i--) {
-      const next = pace[this.wrap(i + 1)];
-      pace[this.wrap(i)] = Math.min(pace[this.wrap(i)], Math.sqrt(next * next + 2 * brake * surface(this.wrap(i)) * this.stepSize));
+      const at = this.wrap(i), next = pace[this.wrap(i + 1)];
+      // A tyre that is busy turning has less left to brake with, so a bend that tightens is braked for before it starts.
+      const turning = next * next * Math.abs(this.curvature[at]) / (grip / .86 * surface(at));
+      const left = Math.sqrt(Math.max(.06, 1 - turning * turning));
+      pace[at] = Math.min(pace[at], Math.sqrt(next * next + 2 * brake * left * surface(at) * this.stepSize));
     }
   }
 
@@ -172,7 +178,7 @@ export class Race {
       entry.progress = offset / this.stepSize;
       entry.lateral = entry.lane = lane;
       entry.times = [];
-      entry.passed = entry.lastLap = entry.stuck = entry.passTimer = entry.passSide = entry.coverTimer = entry.flick = 0;
+      entry.passed = entry.lastLap = entry.stuck = entry.back = entry.passTimer = entry.passSide = entry.coverTimer = entry.flick = 0;
       entry.lapse = 1;
       entry.corner = -1;
       entry.finish = null;
@@ -195,7 +201,8 @@ export class Race {
     entry.car.driftScore = score;
     entry.progress = index;
     entry.lateral = entry.lane = lane;
-    entry.stuck = 0;
+    entry.stuck = entry.back = 0;
+    entry.backed = false;
   }
 
   start() {
@@ -375,6 +382,9 @@ export class Race {
     if (tight > 0) controls.throttle = Math.min(controls.throttle, clamp01(1 - tight * .4));
     controls.brake = car.speed > 3 ? clamp01(Math.max(over * .34, tight * .2 - .6) - .1) : 0;
     entry.flick = Math.max(0, entry.flick - dt);
+    // With the wheel hard over and the car still running wide, ease the brakes so the front tyres can turn it:
+    // further still at the edge of the road, where there is no more room to wait.
+    if (Math.abs(controls.steer) > .9 && !car.driftDir && car.speed > 12) controls.brake *= Math.abs(entry.lateral) > 4.5 ? .2 : .5;
     controls.handbrake = entry.flick > .1 && Math.abs(kink) > .01 && loose < .3;
     if (car.driftDir) {
       // Balance the slide with the wheel while the bend lasts, then straighten up with a light foot.
@@ -383,6 +393,13 @@ export class Race {
       controls.steer = clamp((want - car.driftAngle) * 5, -1, 1) * car.driftDir;
       controls.throttle = want ? clamp(-over * .3 + .6, .45, 1) : .12;
       controls.brake = 0;
+    }
+    if (entry.back > 0) {
+      // In reverse the wheel has to go the other way to bring the nose round to the road.
+      controls.steer = -Math.sign(controls.steer);
+      controls.throttle = 0;
+      controls.brake = 1;
+      controls.handbrake = false;
     }
     const run = this.runway(i);
     controls.nitro = run > 95 && car.speed > 22 && over < -3 && loose < .1 && nearest > 14
@@ -423,7 +440,11 @@ export class Race {
     if (this.venue.lost?.(car.x, car.z)) { this.recover(entry); return; }
     const backwards = Math.abs(angleDelta(angle, car.yaw)) > 1.7;
     if (entry.id) {
-      entry.stuck = car.vLong < 2 || backwards ? entry.stuck + dt : 0;
+      if (entry.back > 0) { entry.back -= dt; entry.stuck = 0; }
+      else entry.stuck = car.vLong < 2 || backwards ? entry.stuck + dt : 0;
+      if (car.vLong > 8) entry.backed = false;
+      // Nose against something: back out once before giving up.
+      if (entry.stuck > .7 && !backwards && !entry.backed) { entry.back = 2; entry.backed = true; }
       if (entry.stuck > 2.2 || best > 225) { this.recover(entry); return; }
     } else this.wrongWay = backwards && car.vLong > 4 ? this.wrongWay + dt : 0;
     if (entry.finish !== null || best > 169 || entry.progress < (entry.passed + 1) * this.count / GATES) return;

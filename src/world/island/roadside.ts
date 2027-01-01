@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Spectator } from '../Crowd';
 import { mergeAll } from '../roadkit';
+import { lerp } from '../../util/math';
 import { outdoors } from './air';
 import { dice } from './flora';
 import { HALF, bends, curvature, frames, islandHeight, length } from './terrain';
-import { RAIL_AT, rails, roadEdge, type Post } from './stage';
+import { RAIL_AT, flare, flareAt, rails, roadEdge, type Post } from './stage';
 
 const step = length / frames.length;
 /** A point beside the road. A positive offset is to the left of the way you drive. */
@@ -311,7 +312,11 @@ export class Roadside {
     const position: number[] = [], posts: THREE.BufferGeometry[] = [], studs: THREE.BufferGeometry[] = [], markers: THREE.BufferGeometry[] = [];
     for (const rail of rails) for (let i = Math.round(rail.from / step); i <= Math.round(rail.to / step); i++) {
       const a = frames[i % frames.length], b = frames[(i + 1) % frames.length], yaw = Math.atan2(a.tangent.x, a.tangent.z);
-      const at = (f: typeof a, out: number, y: number) => [f.pos.x - f.right.x * rail.side * (RAIL_AT + .08 - out), f.pos.y - .03 + y, f.pos.z - f.right.z * rail.side * (RAIL_AT + .08 - out)];
+      const at = (f: typeof a, out: number, y: number) => {
+        const away = flare(rail, (f === a ? i : i + 1) * step), w = rail.side * (RAIL_AT + .08 - out + away), x = f.pos.x - f.right.x * w, z = f.pos.z - f.right.z * w;
+        // Where it leaves the road it follows the ground.
+        return [x, lerp(f.pos.y, islandHeight(x, z), Math.min(1, away)) - .03 + y, z];
+      };
       if (i < Math.round(rail.to / step)) for (let k = 1; k < beam.length; k++) {
         const p = at(a, ...beam[k - 1]), q = at(b, ...beam[k - 1]), r = at(b, ...beam[k]), s = at(a, ...beam[k]);
         position.push(...(rail.side > 0 ? [...p, ...r, ...q, ...p, ...s, ...r] : [...p, ...q, ...r, ...p, ...r, ...s]));
@@ -357,7 +362,7 @@ export class Roadside {
     for (let along = 330; along < length - 90; along += length / 24) {
       n++;
       for (const side of [1, -1]) {
-        const p = beside(along, side * (RAIL_AT + 1.05)), y = Math.max(p.y, p.road - 1), W = .92, H = 4.3, foot = 1.15, tone = n % 2 ? 0 : .5;
+        const p = beside(along, side * (RAIL_AT + 1.05 + flareAt(along, side))), y = Math.max(p.y, p.road - 1), W = .92, H = 4.3, foot = 1.15, tone = n % 2 ? 0 : .5;
         poles.push(new THREE.CylinderGeometry(.03, .045, foot + H + (p.road - y) + .3, 6).translate(p.x, (y + p.road + foot + H) / 2, p.z));
         this.posts.push({ x: p.x, z: p.z, r: .12 });
         const ax = Math.cos(p.yaw) * side, az = -Math.sin(p.yaw) * side, S = 8;
@@ -399,7 +404,7 @@ export class Roadside {
       if (b.radius > 128) continue;
       for (let along = b.from - 4; along < b.to + 6; along += 13) {
         if (atStart(along)) continue;
-        const p = beside(along, -b.side * (RAIL_AT + 1.0)), yaw = p.yaw + Math.PI + b.side * .38, sin = Math.sin(yaw), cos = Math.cos(yaw);
+        const p = beside(along, -b.side * (RAIL_AT + 1.0 + flareAt(along, -b.side))), yaw = p.yaw + Math.PI + b.side * .38, sin = Math.sin(yaw), cos = Math.cos(yaw);
         const y = p.road + 1.05, S = .56;
         const at = (x: number, h: number) => new THREE.Vector3(p.x + cos * x, y + h, p.z - sin * x);
         // Drawn pointing left; turned over for right-hand bends.

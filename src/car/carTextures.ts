@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { SIGNATURES, signatureFlank, signatureTop, signatureWords, type Signature } from './signatures';
 
 /** Everything here is drawn at load time: no manufacturer or sponsor artwork ships with the game. */
-export type LiveryStyle = 'wangan' | 'volt' | 'drift' | 'rally' | 'pinstripe' | 'split' | 'slash';
+export type LiveryStyle = 'wangan' | 'volt' | 'drift' | 'rally' | 'pinstripe' | 'split' | 'slash' | Signature;
+
+export const isSignature = (style?: LiveryStyle): style is Signature => SIGNATURES.includes(style as Signature);
 
 const JP = '"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans CJK JP","Yu Gothic",sans-serif';
 const cache = new Map<string, THREE.Texture>();
@@ -52,14 +55,15 @@ export function inksFor(paint: number): Inks {
   };
 }
 
-/** Both flanks of the car: the upper half is the left side, the lower half the right. */
+/** Both flanks of the car: the upper half is the left side, the lower half the right. A signature adds the car from above under those. */
 export function makeLivery(style: LiveryStyle, paint: number): THREE.Texture {
   const inks = inksFor(paint);
   const key = `livery:${style}:${Object.values(inks).join()}`;
   let t = cache.get(key);
   if (t) return t;
-  const W = 2048, H = 1024;
-  const [c, g] = canvas(W, H);
+  const W = 2048, H = 1024, own = isSignature(style);
+  const [c, g] = canvas(W, own ? H * 1.5 : H);
+  if (own) { g.save(); g.beginPath(); g.rect(0, H, W, H / 2); g.clip(); signatureTop(g, style); g.restore(); }
   for (const left of [true, false]) {
     g.save();
     g.beginPath(); g.rect(0, left ? 0 : H / 2, W, H / 2); g.clip();
@@ -67,9 +71,10 @@ export function makeLivery(style: LiveryStyle, paint: number): THREE.Texture {
     // Shapes are drawn nose to the left, then mirrored for the right flank. Lettering never is.
     g.save();
     if (!left) { g.translate(W, 0); g.scale(-1, 1); }
-    shapes(g, style, inks);
+    if (own) signatureFlank(g, style); else shapes(g, style, inks);
     g.restore();
-    letters(g, style, inks, left ? (x: number) => x : (x: number) => W - x);
+    const at = left ? (x: number) => x : (x: number) => W - x;
+    if (own) signatureWords(g, style, at); else letters(g, style, inks, at);
     g.restore();
   }
   t = texture(c); cache.set(key, t);

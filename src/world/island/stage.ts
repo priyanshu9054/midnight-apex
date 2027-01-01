@@ -35,6 +35,21 @@ for (const side of [1, -1]) {
   }
 }
 
+/**
+ * Metres a rail stands further out than usual. Both ends bend away from the road, so a car that runs wide
+ * is led along the rail and never meets the end of it head on.
+ */
+export function flare(rail: Rail, along: number): number {
+  const reach = Math.min(18, (rail.to - rail.from) / 2), left = Math.min(along - rail.from, rail.to - along);
+  return 3.4 * clamp(1 - left / reach, 0, 1) ** 2;
+}
+
+/** The same for whatever rail stands at this point of the road, or nothing. */
+export const flareAt = (along: number, side: number): number => {
+  const rail = rails.find(r => r.side === side && along >= r.from && along <= r.to);
+  return rail ? flare(rail, along) : 0;
+};
+
 /** Rails and posts. Everywhere else a car may leave the road and drive on. */
 class IslandWalls implements CollisionWorld {
   readonly segments = new SegmentField();
@@ -73,8 +88,9 @@ export function buildStage() {
   const walls = new IslandWalls();
   const step = length / frames.length;
   for (const rail of rails) for (let i = Math.round(rail.from / step); i < Math.round(rail.to / step); i++) {
-    const a = frames[i % frames.length], b = frames[(i + 1) % frames.length], w = RAIL_AT * rail.side;
-    walls.segments.addWall(a.pos.x - a.right.x * w, a.pos.z - a.right.z * w, b.pos.x - b.right.x * w, b.pos.z - b.right.z * w, a.pos.x, a.pos.z);
+    const a = frames[i % frames.length], b = frames[(i + 1) % frames.length];
+    const w = (RAIL_AT + flare(rail, i * step)) * rail.side, v = (RAIL_AT + flare(rail, (i + 1) * step)) * rail.side;
+    walls.segments.addWall(a.pos.x - a.right.x * w, a.pos.z - a.right.z * w, b.pos.x - b.right.x * v, b.pos.z - b.right.z * v, a.pos.x, a.pos.z);
   }
   const start = frames.reduce((a, b) => Math.hypot(a.pos.x, a.pos.z) < Math.hypot(b.pos.x, b.pos.z) ? a : b);
   let wet = 0;
@@ -90,7 +106,8 @@ export function buildStage() {
     ground(car: CarPhysics) {
       const road = nearestRoad(car.x, car.z), off = road.away > HALF + .4, dirt = road.away < HALF + 8 ? dirtAt(road.along) : 0;
       car.traction = (off ? .64 : lerp(1, .78, dirt)) * lerp(1, off ? .9 : .87, wet);
-      car.rolling = off ? 1.9 : .35 * dirt;
+      // Long grass holds a fast car back, but must not trap one that is trying to pull away.
+      car.rolling = off ? lerp(.5, 1.9, clamp(car.speed / 14, 0, 1)) : .35 * dirt;
       car.loose = off ? 1 : dirt;
       const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw), reach = 1.5;
       car.slope = clamp((islandHeight(car.x + sin * reach, car.z + cos * reach) - islandHeight(car.x - sin * reach, car.z - cos * reach)) / (2 * reach), -.7, .7);

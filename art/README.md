@@ -22,7 +22,8 @@ art/
 `public/models/cars/`. The sources are not in the repository: download them from
 the links in [CREDITS.md](../CREDITS.md) into `art/sources/`, each named after
 the first eight characters of its model id, such as `f040d64e.glb`. `import_cars.py`
-holds the measurements and part rules for each car.
+holds the measurements and part rules for each car, and `car_parts.py` builds the parts
+we add ourselves: wings, the supercharger, wheels, the RX-7's wide body and the S2000's open top.
 
 `scripts/build_crowd.py` builds the spectators, and `scripts/make_music.mjs`
 composes and renders the soundtrack.

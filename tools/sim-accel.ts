@@ -172,5 +172,15 @@ for (const spec of Object.values(SPECS)) {
     if (![car.x, car.z, car.yaw, car.vLong, car.vLat, car.rpm, ...car.load].every(Number.isFinite) || Math.abs(car.vLat) > 44) { expect(false, `${spec.id}: unstable at step ${i}`); break; }
   }
 }
+// After bouncing off something the throttle has to pull the car forward again, not let it roll on backwards.
+for (const spec of Object.values(SPECS)) {
+  const car = new CarPhysics(spec);
+  car.setSpawn(0, 0, 0);
+  car.vz = car.vLong = -5.5;
+  let t = 0;
+  while (car.vLong < 5 && t < 4) { car.step(1 / 120, { steer: 0, throttle: 1, brake: 0, handbrake: false, nitro: false }, null); t += 1 / 120; }
+  expect(t < 2, `${spec.id}: still not under way ${t.toFixed(1)} s after rolling back at 20 km/h`);
+}
+
 console.log(failures.length ? '\nFAILED\n  ' + failures.join('\n  ') : '\nall checks passed');
 if (failures.length) throw new Error('physics targets missed');

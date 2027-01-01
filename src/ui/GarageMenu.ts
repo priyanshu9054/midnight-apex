@@ -1,5 +1,5 @@
 import { CarModel, loadCarTemplate, type CarId, type CarLook } from '../car/CarModel';
-import { CARS, GRAPHICS, PAINTS, recall, remember, lookOf, type Dress } from '../car/garage';
+import { CARS, GRAPHICS, PAINTS, graphicsFor, recall, remember, lookOf, type Dress } from '../car/garage';
 import { SPECS } from '../car/specs';
 import type { Track } from '../config/tracks';
 import type { RendererCore } from '../core/Renderer';
@@ -75,7 +75,7 @@ export class GarageMenu {
     parent.append(this.root);
   }
 
-  /** Load the player's car and open the doors. The other five follow while they look around. */
+  /** Load the player's car and open the doors. The others follow while they look around. */
   async open(): Promise<void> {
     await this.model(this.garage.car);
     await this.room.open(this.track.outlook.picture);
@@ -160,7 +160,7 @@ export class GarageMenu {
       const span = document.createElement('span'); span.textContent = fact; this.root.querySelector('.facts')!.append(span);
     }
     const bars: [number, string][] = [
-      [share(info.zero, 5.6, 3.1), `${info.zero.toFixed(1)} s`], [share(info.top, 225, 280), `${info.top} km/h`],
+      [share(info.zero, 5.6, 3.1), `${info.zero.toFixed(1)} s`], [share(info.top, 225, 286), `${info.top} km/h`],
       [share(info.grip, 1.2, 1.42), `${info.grip.toFixed(2)} g`], [share(info.slide, 8, 47), `${info.slide}°`],
     ];
     this.root.querySelectorAll<HTMLElement>('dl div').forEach((row, i) => {
@@ -171,6 +171,7 @@ export class GarageMenu {
     mark(this.tiles, CARS.indexOf(info));
     mark(this.swatches, PAINTS.findIndex(p => p.id === dress.paint));
     mark(this.chips, GRAPHICS.findIndex(g => g.id === dress.graphics));
+    this.chips.forEach((chip, i) => { chip.hidden = !graphicsFor(car).includes(GRAPHICS[i]); });
     put('.paints b', PAINTS.find(p => p.id === dress.paint)!.name);
     this.reveal();
   }
@@ -185,7 +186,7 @@ export class GarageMenu {
     const next = <T extends { id: string }>(list: T[], id: string) => list[(list.findIndex(x => x.id === id) + by + list.length) % list.length].id;
     if (what === 'car') this.choose(next(CARS, this.garage.car) as CarId);
     else if (what === 'paint') this.dress({ paint: next(PAINTS, this.dressed.paint) });
-    else this.dress({ graphics: next(GRAPHICS, this.dressed.graphics) as Dress['graphics'] });
+    else this.dress({ graphics: next(graphicsFor(this.garage.car), this.dressed.graphics) as Dress['graphics'] });
   }
 
   private finish(go: boolean): void {

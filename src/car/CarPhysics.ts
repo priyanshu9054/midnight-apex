@@ -467,7 +467,8 @@ export class CarPhysics {
     const spec = this.spec, top = spec.gears.length;
     this.shiftCutTimer = Math.max(0, this.shiftCutTimer - dt);
     this.gearHold = Math.max(0, this.gearHold - dt);
-    if (reversing || (this.vLong < -.3 && Math.abs(this.vLat) < Math.abs(this.vLong))) this.gear = 0;
+    // Rolling back with the foot down takes first: the clutch slips until the car is going forward again.
+    if (reversing || (throttle <= .01 && this.vLong < -.3 && Math.abs(this.vLat) < Math.abs(this.vLong))) this.gear = 0;
     else if (this.gear === 0) this.gear = 1;
 
     if (!this.manual && this.gear > 0 && this.gearHold <= 0) {

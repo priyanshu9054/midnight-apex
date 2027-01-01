@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { inksFor, makeBadge, makeLivery, makePlate, tyreTextures, type LiveryStyle } from './carTextures';
+import { inksFor, isSignature, makeBadge, makeLivery, makePlate, tyreTextures, type LiveryStyle } from './carTextures';
 
 /** Licensed source models, converted by art/scripts/import_cars.py. See CREDITS.md. */
-export type CarId = 'r34' | 'supra' | 'rx7' | 'evo' | 's15' | 'r32';
+export type CarId = 'r34' | 'supra' | 'rx7' | 'evo' | 's15' | 'r32' | 'charger' | 'mustang' | 'lykan' | 'daytona' | 's2000' | 'eclipse';
 type Role = 'paint' | 'solid' | 'glass' | 'lens' | 'headlight' | 'taillight' | 'reverse' | 'rubber';
 type Part = { role: Role; geometry: THREE.BufferGeometry };
 
@@ -110,7 +110,13 @@ interface PaintUniforms {
   uBadge: { value: THREE.Texture | null };
   /** Colour of the bonnet stripes, and 1 if the car has them. */
   uStripe: { value: THREE.Vector4 };
+  uSpan: { value: number };
+  /** 1 if the graphics sheet also covers the car from above. */
+  uOver: { value: number };
 }
+
+/** Length of body the side graphics are spread over, where a car is longer than most. */
+const SPAN: Partial<Record<CarId, number>> = { charger: 5.7, daytona: 6 };
 
 /** Round tail lamps drawn as LED rings: distance from the centre line, height, radius. Measured from the models. */
 export const RINGS: Partial<Record<CarId, [number, number, number][]>> = {
@@ -139,7 +145,7 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
         vPack = aPack.xyz; vLocal = position; vLocalNormal = normal;`);
     let f = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vPack; varying vec3 vLocal; varying vec3 vLocalNormal;
-      ${paint ? `uniform sampler2D uLivery; uniform sampler2D uBadge; uniform vec4 uStripe; uniform float uFlake; uniform samplerCube uProbe; uniform float uProbeMix;
+      ${paint ? `uniform sampler2D uLivery; uniform sampler2D uBadge; uniform vec4 uStripe; uniform float uSpan; uniform float uOver; uniform float uFlake; uniform samplerCube uProbe; uniform float uProbeMix;
       float hash13(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }` : ''}`);
     // Swap the dark wheel metal and the seat cloth for the car's own colours; discs, tyres and trim keep theirs.
     if (options.dress) f = f.replace('#include <color_fragment>', `#include <color_fragment>
@@ -188,9 +194,17 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 side = normalize(vLocalNormal);
         float flank = smoothstep(.34, .48, abs(side.x));
-        vec2 decalUv = vec2(.5 - sign(side.x) * vLocal.z / 4.8, clamp(vLocal.y / 1.2, .01, .99) * .5 + (side.x > 0. ? .5 : 0.));
-        vec4 decal = texture2D(uLivery, decalUv);
-        decal.a *= flank;
+        vec2 decalUv = vec2(.5 - sign(side.x) * vLocal.z / uSpan, clamp(vLocal.y / 1.2, .01, .99) * .5 + (side.x > 0. ? .5 : 0.));
+        vec4 decal;
+        if (uOver > .5) {
+          // Under the two flanks the sheet has the bonnet, roof and boot, which also run down the nose and the tail.
+          vec4 above = texture2D(uLivery, vec2(.5 - vLocal.z / uSpan, (.5 - clamp(vLocal.x / 2.1, -.49, .49)) / 3.));
+          vec4 beside = texture2D(uLivery, vec2(decalUv.x, (1. + 2. * decalUv.y) / 3.));
+          above.a *= 1. - smoothstep(.45, .65, -side.z);
+          decal = mix(above, beside, flank);
+          // Door mirrors and the ends of a wing stay in the body colour.
+          if ((abs(vLocal.x) > .775 && vLocal.y > .74 && vLocal.z > -.12 && vLocal.z < .62) || (abs(vLocal.x) > .33 && vLocal.y > .93 && vLocal.z < -1.6)) decal.a = 0.;
+        } else { decal = texture2D(uLivery, decalUv); decal.a *= flank; }
         if (uStripe.a > .5 && vLocal.z > .60 && side.y > -.6) {
           float reach = abs(vLocal.x), soft = max(fwidth(vLocal.x), .0008);
           float band = smoothstep(.09 - soft, .09 + soft, reach) * (1. - smoothstep(.30 - soft, .30 + soft, reach)) * (1. - smoothstep(.5, .7, abs(side.x)));
@@ -292,7 +306,7 @@ export function fleetMaterials(): Record<Role, THREE.Material> {
   return {
     solid: again(common.solid), glass: again(common.glass), lens: again(common.lens), rubber: again(common.rubber), headlight: again(common.headlight),
     paint: patch(new THREE.MeshPhysicalMaterial({ metalness: .5, roughness: .34, clearcoat: 1, clearcoatRoughness: .04, envMapIntensity: 1.35 }),
-      { paint: { uLivery: { value: blank }, uFlake: { value: .5 }, uBadge: { value: blank }, uStripe: { value: new THREE.Vector4(0, 0, 0, 0) } } }),
+      { paint: { uLivery: { value: blank }, uFlake: { value: .5 }, uBadge: { value: blank }, uStripe: { value: new THREE.Vector4(0, 0, 0, 0) }, uSpan: { value: 4.8 }, uOver: { value: 0 } } }),
     taillight: patch(new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xffffff, emissiveIntensity: 1.6, roughness: .16, side: THREE.DoubleSide }), { glow: true }),
     reverse: patch(new THREE.MeshStandardMaterial({ color: 0xb9bec8, roughness: .12, side: THREE.DoubleSide })),
   };
@@ -332,7 +346,7 @@ export class CarModel {
     this.paint = patch(new THREE.MeshPhysicalMaterial({
       color: look.paint, metalness: .25 + .5 * flake, roughness: .34, clearcoat: 1, clearcoatRoughness: .035, envMapIntensity: 1.35,
     }), { paint: { uLivery: { value: look.livery ? makeLivery(look.livery, look.paint) : blank }, uFlake: { value: flake }, uBadge: { value: makeBadge(template.id) ?? blank },
-      uStripe: { value: look.livery === 'slash' ? stripeColour(look.paint) : new THREE.Vector4(0, 0, 0, 0) } } });
+      uStripe: { value: look.livery === 'slash' ? stripeColour(look.paint) : new THREE.Vector4(0, 0, 0, 0) }, uSpan: { value: isSignature(look.livery) ? 4.8 : SPAN[template.id] ?? 4.8 }, uOver: { value: +isSignature(look.livery) } } });
     this.taillight = patch(new THREE.MeshStandardMaterial({
       vertexColors: true, emissive: 0xffffff, emissiveIntensity: 2, roughness: .16, side: THREE.DoubleSide,
     }), { glow: true, rings: RINGS[template.id] });
