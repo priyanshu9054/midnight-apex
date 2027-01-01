@@ -30,22 +30,29 @@ const META: Record<string, FieldMeta> = {
   'grip.frontFalloff': { min: 0.2, max: 1 },
   'grip.rearFalloff': { min: 0.2, max: 1 },
   'grip.handbrakeRearMul': { min: 0, max: 1 },
-  'grip.throttleRearMul': { min: 0.2, max: 1 },
+  'grip.slideGrip': { min: 0.4, max: 1 },
+  'grip.surfaceGrip': { min: 0.3, max: 1.2 },
+  'steering.slipLimit': { unit: 'deg', min: 2, max: 20 },
+  'steering.slipLimitRear': { unit: 'deg', min: 2, max: 20 },
+  'drift.minSpeed': { unit: 'kmh', min: 20, max: 90 },
+  'drift.balance': { unit: 'deg', min: 10, max: 60 },
+  'drift.sweetFrom': { unit: 'deg', min: 5, max: 50 },
+  'drift.sweetTo': { unit: 'deg', min: 20, max: 80 },
+  'drift.endAngle': { unit: 'deg', min: 2, max: 20 },
   'drift.minAngle': { unit: 'deg', min: 2, max: 40 },
   'drift.maxAngle': { unit: 'deg', min: 30, max: 110 },
-  'body.rollPerG': { unit: 'deg', min: 0, max: 14 },
-  'body.pitchPerG': { unit: 'deg', min: 0, max: 10 },
+  'body.rollScale': { min: 0, max: 4 },
+  'body.pitchScale': { min: 0, max: 4 },
   'camera.fovBase': { min: 40, max: 100, step: 1 },
   'camera.fovMax': { min: 50, max: 120, step: 1 },
   'camera.hoodFovBase': { min: 45, max: 110, step: 1 },
   'camera.hoodFovMax': { min: 55, max: 130, step: 1 },
-  'collision.headOnSpeedKeep': { min: 0, max: 1 },
-  'collision.grazeSpeedKeep': { min: 0.4, max: 1 },
+  'collision.wallFriction': { min: 0, max: 1 },
   'collision.restitution': { min: 0, max: 0.8 },
 };
 
 /** Sections that are structural rather than feel, hidden by default. */
-const HIDDEN_SECTIONS = new Set(['sim', 'gearbox', 'input']);
+const HIDDEN_SECTIONS = new Set(['sim', 'input']);
 
 const CSS = `
 #tuner { position:fixed; top:0; right:0; width:364px; height:100vh; z-index:40;

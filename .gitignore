@@ -20,3 +20,10 @@ art/preview/
 
 # Third-party reference model supplied for measurement only. Never shipped.
 *.zip
+
+# Licensed source models, downloaded by hand. See CREDITS.md for links.
+art/sources/
+
+# Your own songs. Played in development, never committed and never built.
+my-music/*
+!my-music/README.md

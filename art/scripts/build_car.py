@@ -16,8 +16,10 @@ import bmesh
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 
+import coachwork
 import carlib as C  # noqa: E402
 import body_profile as P  # noqa: E402
 import car_wheel  # noqa: E402
@@ -25,10 +27,6 @@ import car_details as D  # noqa: E402
 
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 PREVIEW = '--preview' in ARGS
-
-# Material slot order on the body shell.
-M_PAINT, M_GLASS, M_CARBON, M_INTERIOR = range(4)
-
 
 # ---------------------------------------------------------------------------
 # materials
@@ -58,8 +56,8 @@ def build_materials():
     particular has to stay recolourable.
     """
     mats = {}
-    # PLATINUM SILVER #D3D3D3, linearised.
-    mats['paint'] = principled('paint', (0.639, 0.639, 0.639), metallic=0.38, roughness=0.20)
+    # Bayside blue metallic, linear RGB.
+    mats['paint'] = principled('paint', (.012, .087, .49), metallic=.56, roughness=.23)
     bsdf = mats['paint'].node_tree.nodes['Principled BSDF']
     if 'Coat Weight' in bsdf.inputs:
         bsdf.inputs['Coat Weight'].default_value = 1.0
@@ -83,17 +81,21 @@ def build_materials():
     head = principled('headlight', (0.92, 0.96, 1.0), metallic=0.0, roughness=0.05)
     hb = head.node_tree.nodes['Principled BSDF']
     hb.inputs['Emission Color'].default_value = (0.78, 0.88, 1.0, 1.0)
-    hb.inputs['Emission Strength'].default_value = 14.0
+    hb.inputs['Emission Strength'].default_value = 4.0
     mats['headlight'] = head
 
     tail = principled('taillight', (0.30, 0.02, 0.04), metallic=0.0, roughness=0.18)
     tb = tail.node_tree.nodes['Principled BSDF']
-    tb.inputs['Emission Color'].default_value = (1.0, 0.07, 0.14, 1.0)
+    tb.inputs['Emission Color'].default_value = (1.0, 0.007, 0.013, 1.0)
     tb.inputs['Emission Strength'].default_value = 1.6
     mats['taillight'] = tail
 
     mats['chrome'] = principled('chrome', (0.58, 0.60, 0.64), metallic=1.0, roughness=0.14)
     mats['caliper'] = principled('caliper', (0.42, 0.035, 0.055), metallic=0.25, roughness=0.36)
+    mats['blue'] = principled('blue', (.009,.049,.26), .42, .21)
+    mats['ruby'] = principled('ruby', (.32,.004,.008), .28, .17)
+    mats['amber'] = principled('amber', (.92,.19,.008), .3, .22)
+    mats['reverse'] = principled('reverse', (.47,.48,.54), .4, .21)
     return mats
 
 
@@ -106,60 +108,6 @@ def assign(obj, materials, names):
 # ---------------------------------------------------------------------------
 # body shell
 # ---------------------------------------------------------------------------
-
-# Read off the measured roofline: the roof is flat between -0.70 and -0.15,
-# the screen rakes forward to the cowl at 0.90, and the backlight drops to the
-# boot shut line at -1.50.
-WINDSCREEN_Z = (-0.15, 0.92)
-BACKLIGHT_Z = (-1.50, -0.70)
-SIDEGLASS_Z = (-1.34, 0.46)
-
-
-def body_material(seg, z, y):
-    if seg == P.SEG_ROOF:
-        if WINDSCREEN_Z[0] < z < WINDSCREEN_Z[1]:
-            return M_GLASS
-        if BACKLIGHT_Z[0] < z < BACKLIGHT_Z[1]:
-            return M_GLASS
-        return M_PAINT
-    if seg == P.SEG_GLASS:
-        return M_GLASS if SIDEGLASS_Z[0] < z < SIDEGLASS_Z[1] else M_PAINT
-    if seg in (P.SEG_FLOOR, P.SEG_UNDER) and y < 0.36:
-        return M_CARBON
-    return M_PAINT
-
-
-def build_shell(materials):
-    stations = []
-    seg_ids = None
-    for z, keys in P.sample_stations():
-        pts, segs = C.section_segmented(keys, P.RADII, P.SEG_COUNTS)
-        stations.append((z, pts))
-        seg_ids = segs
-
-    shell, face_mats = C.loft_segmented('body_shell', stations, seg_ids,
-                                        body_material, cap_material=M_PAINT)
-    assign(shell, materials, ['paint', 'glass', 'carbon', 'interior'])
-    C.apply_face_materials(shell, face_mats)
-    return shell
-
-
-def cut_wheel_arches(shell, materials):
-    """Open real arches. Without them the wheels look buried in the bodywork,
-    which was the single worst thing about the in-code car."""
-    for name, z in (('arch_f', P.FRONT_AXLE_Z), ('arch_r', P.REAR_AXLE_Z)):
-        for side in (-1, 1):
-            x_in, x_out = 0.56, 1.30
-            cutter = C.cylinder_cutter(
-                f'{name}_{side}', radius=0.425,
-                x_from=side * x_in if side > 0 else side * x_out,
-                x_to=side * x_out if side > 0 else side * x_in,
-                y=P.WHEEL_RADIUS + 0.035, z=z, segments=56)
-            cutter.data.materials.append(materials['carbon'])
-            C.boolean(shell, cutter, 'DIFFERENCE')
-            bpy.data.objects.remove(cutter, do_unlink=True)
-    return shell
-
 
 def report_materials(obj):
     counts = {}
@@ -288,7 +236,7 @@ def setup_preview_world():
     scene.render.resolution_y = 900
     scene.view_settings.view_transform = 'AgX' if 'AgX' in [
         t.name for t in scene.view_settings.bl_rna.properties['view_transform'].enum_items
-    ] else 'Standard'
+    ] else 'AgX'
 
     world = bpy.data.worlds.new('preview')
     world.use_nodes = True
@@ -312,9 +260,9 @@ def setup_preview_world():
         li.data.color = colour
         return li
 
-    area((4.5, -5.0, 4.2), (math.radians(52), 0, math.radians(42)), 6, 1400, (1.0, 0.95, 0.9))
+    area((4.5, -5.0, 4.2), (math.radians(52), 0, math.radians(42)), 6, 850, (1.0, 0.95, 0.9))
     area((-5.5, -2.0, 3.0), (math.radians(64), 0, math.radians(-62)), 5, 700, (0.45, 0.75, 1.0))
-    area((0.0, 6.5, 3.2), (math.radians(118), 0, 0), 6, 900, (1.0, 0.35, 0.65))
+    area((0.0, 6.5, 3.2), (math.radians(-67), 0, 0), 5, 520, (1.0, 0.84, 0.68))
     area((0.0, 0.0, 7.0), (0, 0, 0), 9, 300, (0.8, 0.85, 1.0))
 
 
@@ -381,44 +329,31 @@ def main():
     C.clear_scene()
     materials = build_materials()
 
-    print('building shell...')
-    shell = build_shell(materials)
-    print(f'  base cage: {C.tri_count(shell)} tris')
-
-    C.add_subsurf(shell, 2)
-    C.apply_modifiers(shell)
-    print(f'  after subsurf 2: {C.tri_count(shell)} tris')
-
-    print('cutting wheel arches...')
-    cut_wheel_arches(shell, materials)
-    print(f'  after arches: {C.tri_count(shell)} tris')
-
-    # Pockets first, while the shell is still clean manifold: an EXACT
-    # boolean against a mesh with open edges silently leaves regions uncut.
-    print('front end...')
-    front = D.build_front(shell, materials)
-    print('rear end...')
-    rear = D.build_rear(shell, materials)
-    print('sides and vents...')
-    sides = D.build_sides(shell, materials)
-    print('cutting panel gaps...')
-    D.cut_panel_gaps(shell)
-    print('interior...')
-    inside = D.build_interior(materials)
-
-    for part in front + rear + sides + inside:
-        C.shade_smooth(part, 34)
-
-    body = C.join([shell] + front + rear + sides + inside, 'body')
-    C.shade_smooth(body, 34)
-    print(f'  body total: {C.tri_count(body)} tris')
-
+    shell = coachwork.shell(materials)
+    parts = [shell, coachwork.canopy(materials)]
+    if '--blockout' not in ARGS:
+        parts.extend(coachwork.trim(shell, materials))
+        parts.extend(D.build_interior(materials))
+    body = C.join(parts, 'body')
+    coachwork.fit_ends(body)
+    C.shade_smooth(body, 30)
     print('building wheels...')
     master = car_wheel.build_wheel(materials)
     print(f'  one wheel: {C.tri_count(master)} tris')
     wheels = place_wheels(master)
     print(f'  placed {len(wheels)} wheels')
-    D.build_markers()
+    for marker in D.build_markers():
+        x, depth, height = marker.location
+        marker.location = C.to_blender(*coachwork.fit_point(x, height, -depth))
+
+    if '--blockout' not in ARGS:
+        unwrap(body)
+        for w in wheels:
+            unwrap(w)
+        markers = [o for o in bpy.data.objects if o.type == 'EMPTY']
+        if '--no-export' not in ARGS:
+            export_glb(body, wheels, markers, os.path.join(ROOT, 'public', 'models', 'car.glb'))
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, 'art', 'car.blend'))
 
     if PREVIEW:
         setup_preview_world()
@@ -431,19 +366,6 @@ def main():
     total = C.tri_count(body) + sum(C.tri_count(w) for w in wheels)
     print(f'  LOD0 total: {total} tris (body {C.tri_count(body)}, '
           f'wheel {C.tri_count(wheels[0])} x4)')
-
-    blend = os.path.join(ROOT, 'art', 'car.blend')
-    bpy.ops.wm.save_as_mainfile(filepath=blend)
-    print(f'saved {blend}')
-
-    if '--no-export' not in ARGS:
-        print('unwrapping...')
-        unwrap(body)
-        for w in wheels:
-            unwrap(w)
-        markers = [o for o in bpy.data.objects if o.type == 'EMPTY']
-        out = os.path.join(ROOT, 'public', 'models', 'car.glb')
-        export_glb(body, wheels, markers, out)
 
 
 main()

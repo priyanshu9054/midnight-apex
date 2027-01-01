@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeNoiseTexture } from '../car/geometry/textures';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 
 export interface Frame {
   pos: THREE.Vector3;
@@ -174,75 +174,239 @@ export function makeRadialGlow(size = 128): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * Wet asphalt. Lane markings are baked into the colour map; a separate noise
- * map varies roughness so the sheen breaks up instead of looking like plastic.
- */
-export function makeAsphaltMaterial(totalLength: number, roadWidth: number, dashed = true) {
-  const size = 512;
+let grit: THREE.DataTexture | undefined;
+/** Fine random stones, shared by the asphalt, its mirror and the road paint. */
+export function roadGrit(): THREE.DataTexture {
+  if (grit) return grit;
+  grit = new THREE.DataTexture(Uint8Array.from({ length: 256 * 256 }, () => Math.random() * 256), 256, 256, THREE.RedFormat);
+  grit.wrapS = grit.wrapT = THREE.RepeatWrapping;
+  grit.magFilter = THREE.LinearFilter;
+  grit.minFilter = THREE.LinearMipmapLinearFilter;
+  grit.generateMipmaps = true;
+  grit.repeat.set(5, 5);
+  grit.needsUpdate = true;
+  return grit;
+}
+
+/** Ribbon UVs already measure distance in road widths. One tile spans two widths. */
+export function makeAsphaltMaterial() {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
+  canvas.width = 1024;
+  canvas.height = 2048;
   const ctx = canvas.getContext('2d')!;
-
-  // WET ASPHALT #1A1C22, lifted a little so lane markings still read.
-  ctx.fillStyle = '#2a2d35';
-  ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 26000; i++) {
-    const v = 30 + Math.random() * 30;
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
-    ctx.fillRect(Math.random() * size, Math.random() * size, 1.6, 1.6);
-  }
-  // Patchwork repairs and tyre-polished lanes: real streets are never uniform.
-  for (let i = 0; i < 9; i++) {
-    const w = 40 + Math.random() * 150;
-    const h = 30 + Math.random() * 120;
-    ctx.fillStyle = `rgba(${22 + Math.random() * 20},${24 + Math.random() * 20},${30 + Math.random() * 22},0.55)`;
-    ctx.fillRect(Math.random() * size, Math.random() * size, w, h);
-  }
-  ctx.fillStyle = 'rgba(70,74,82,0.22)';
-  ctx.fillRect(size * 0.2, 0, size * 0.13, size);
-  ctx.fillRect(size * 0.67, 0, size * 0.13, size);
-
-  ctx.fillStyle = '#d7dde6';
-  ctx.fillRect(size * 0.025, 0, size * 0.015, size);
-  ctx.fillRect(size * 0.96, 0, size * 0.015, size);
-  // Worn warm white, not saturated amber. A saturated yellow marking reads
-  // yellow-green under this district's cyan key light, which is what made the
-  // centre line look like a striped green patch behind the car.
-  ctx.fillStyle = '#cdc6b6';
-  if (dashed) {
-    for (let y = 0; y < size; y += size / 4) ctx.fillRect(size * 0.492, y, size * 0.015, size / 8);
-  } else {
-    ctx.fillRect(size * 0.478, 0, size * 0.012, size);
-    ctx.fillRect(size * 0.506, 0, size * 0.012, size);
-  }
-  // Chip the markings so they read as painted-and-worn, not printed on.
-  ctx.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 420; i++) {
-    const r = 1 + Math.random() * 3.5;
+  ctx.fillStyle = '#121214';
+  ctx.fillRect(0, 0, 1024, 2048);
+  for (let i = 0; i < 80; i++) {
+    const x = Math.random() * 1024;
+    const y = Math.random() * 2048;
+    ctx.fillStyle = i % 2 ? '#0a091518' : '#96969010';
+    ctx.fillRect(x, y, 25 + Math.random() * 210, 25 + Math.random() * 380);
     ctx.beginPath();
-    ctx.arc(Math.random() * size, Math.random() * size, r, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(0,0,0,${0.25 + Math.random() * 0.5})`;
-    ctx.fill();
+    ctx.moveTo(x, y);
+    for (let k = 1; k < 18; k++) ctx.lineTo(x + k * 4, y + Math.random() * 9 + k * 2);
+    ctx.strokeStyle = '#11101580';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
-  ctx.globalCompositeOperation = 'source-over';
+  for (const lane of [174, 398, 626, 850]) {
+    for (const x of [lane - 46, lane + 46]) {
+      const rubber = ctx.createLinearGradient(x - 24, 0, x + 24, 0);
+      rubber.addColorStop(0, '#11121700');
+      rubber.addColorStop(0.5, '#11121766');
+      rubber.addColorStop(1, '#11121700');
+      ctx.fillStyle = rubber;
+      ctx.fillRect(x - 24, 0, 48, 2048);
+    }
+  }
+  ctx.fillStyle = '#a5a29a';
+  for (const x of [118, 898]) ctx.fillRect(x, 0, 8, 2048);
+  for (const x of [312, 508, 704]) {
+    for (let y = 0; y < 2048; y += 512) ctx.fillRect(x, y, 8, 190);
+  }
+  // Tyres have scrubbed the paint thin.
+  for (const x of [118, 312, 508, 704, 898]) for (let i = 0; i < 1500; i++) {
+    ctx.fillStyle = i % 3 ? '#121214b0' : '#121214';
+    ctx.fillRect(x - 1 + Math.random() * 9, Math.random() * 2048, .6 + Math.random() * 1.6, 1 + Math.random() ** 3 * 15);
+  }
+  // Tar-filled cracks and square patches where the road has been dug up.
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 15; i++) {
+    let x = Math.random() * 1024, y = Math.random() * 2048, a = Math.random() * 6.3;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let k = 0; k < 26; k++) { a += (Math.random() - .5) * 1.1; x += Math.cos(a) * 15; y += Math.sin(a) * 24; ctx.lineTo(x, y); }
+    ctx.strokeStyle = '#050508d0';
+    ctx.lineWidth = 2 + Math.random() * 3;
+    ctx.stroke();
+  }
+  for (let i = 0; i < 7; i++) {
+    const w = 90 + Math.random() * 150, h = 160 + Math.random() * 420, x = Math.random() * (1024 - w), y = Math.random() * (2048 - h);
+    ctx.fillStyle = '#0b0c0fb8';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#040407';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(x, y, w, h);
+  }
 
+  for (let y = 0; y < 2048; y += 256) {
+    for (const x of [15, 951]) {
+      ctx.fillStyle = '#15181c';
+      ctx.fillRect(x, y, 58, 31);
+      ctx.fillStyle = '#56585b';
+      for (let i = 2; i < 58; i += 5) ctx.fillRect(x + i, y + 2, 2, 27);
+    }
+  }
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const pixels = image.data;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const grain = (Math.random() + Math.random() - 1) * 20;
+    const wear = Math.random() < 0.14 ? 0.39 : 1;
+    for (let c = 0; c < 3; c++) pixels[i+c] = pixels[i+c] * wear + grain;
+  }
+  ctx.putImageData(image, 0, 0);
   const map = new THREE.CanvasTexture(canvas);
-  map.wrapS = THREE.ClampToEdgeWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(1, totalLength / roadWidth);
+  map.repeat.y = 0.5;
   map.anisotropy = 16;
   map.colorSpace = THREE.SRGBColorSpace;
 
-  const rough = makeNoiseTexture(256, 4, 1.5);
-  rough.repeat.set(3, (totalLength / roadWidth) * 0.37);
-  rough.anisotropy = 16;
-
-  return new THREE.MeshStandardMaterial({
-    map,
-    roughnessMap: rough,
-    roughness: 0.3,
-    metalness: 0.2,
-    envMapIntensity: 1.9,
+  const grit = roadGrit();
+  const material = new THREE.MeshStandardMaterial({
+    map, bumpMap: grit, bumpScale: 0.003, roughness: 0.36,
+    metalness: 0.0, envMapIntensity: 0.10,
   });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uGrit = { value: grit };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRoad;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = (modelMatrix * vec4(position, 1.)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform sampler2D uGrit; varying vec3 vRoad;\n${POOLS}`)
+      .replace('#include <roughnessmap_fragment>', `
+        float pool = roadPool(uGrit, vRoad.xz);
+        float roadNear = 1. - smoothstep(6., 34., length(vViewPosition));
+        // Each stone catches a lamp or misses it, so highlights break into grain up close.
+        float stone = roadStone(uGrit, vMapUv);
+        float glint = mix(.62, smoothstep(.34, .80, stone) * 1.9, roadNear * (1. - .55 * pool));
+        float roughnessFactor = mix(.40, .24, pool);
+        diffuseColor.rgb *= mix(1., .55, pool);`)
+      .replace('#include <aomap_fragment>', `
+        // Keep the bright core of a lamp's reflection and drop the haze round it.
+        reflectedLight.directSpecular = max(reflectedLight.directSpecular * glint * mix(.80, 1.1, pool) - vec3(.016), 0.);
+        reflectedLight.indirectDiffuse *= .6;`);
+  };
+  material.customProgramCacheKey = () => 'wet-asphalt';
+  return material;
+}
+
+/** Where water stands: broad patches along the wheel tracks. Shared by the asphalt and its mirror. */
+const POOLS = `
+  float roadPool(sampler2D grit, vec2 at) {
+    float wet = texture2D(grit, at * .0021).r * .62 + texture2D(grit, at * .013).r * .38;
+    return smoothstep(.50, .62, wet);
+  }
+  /** The road's grain, drawn out along the lane by years of tyres. */
+  float roadStone(sampler2D grit, vec2 lane) {
+    return texture2D(grit, lane * vec2(7.9, 4.3)).r * .38 + texture2D(grit, lane.yx * vec2(2.9, 13.) + .37).r * .32
+      + texture2D(grit, lane * vec2(23., 11.) + .61).r * .30;
+  }`;
+
+/** Road paint that has been driven over: thin, chipped and dirty. */
+export function wornPaint(color: THREE.ColorRepresentation): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ color, roughness: .55, envMapIntensity: .15, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uGrit = { value: roadGrit() };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRoad;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = (modelMatrix * vec4(position, 1.)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit; varying vec3 vRoad;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float broad = texture2D(uGrit, vRoad.xz * .008).r, chip = texture2D(uGrit, vRoad.xz * .11).r * .6 + texture2D(uGrit, vRoad.zx * vec2(.05, .23)).r * .4;
+        diffuseColor.a *= .42 + .52 * smoothstep(.24, .52, chip * .62 + broad * .38);
+        diffuseColor.rgb *= .62 + .5 * broad;`);
+  };
+  material.customProgramCacheKey = () => 'worn-paint';
+  return material;
+}
+
+/** Project a reduced-resolution mirror view only onto the asphalt ribbon. */
+export function wetRoad(road: THREE.BufferGeometry) {
+  const geometry = road.clone().rotateX(Math.PI / 2);
+  const mirror = new Reflector(geometry, {
+    textureWidth: 640, textureHeight: 360, multisample: 0, clipBias: 0.0002,
+    shader: {
+      uniforms: { tDiffuse: { value: null }, textureMatrix: { value: null },
+        color: { value: null }, grit: { value: null } },
+      vertexShader: `
+        uniform mat4 textureMatrix;
+        varying vec4 projected;
+        varying vec3 world;
+        varying vec2 lane;
+        void main() {
+          lane = uv * vec2(1., .5);
+          projected = textureMatrix * vec4(position, 1.);
+          vec4 at = modelMatrix * vec4(position, 1.);
+          world = at.xyz;
+          gl_Position = projectionMatrix * viewMatrix * at;
+        }`,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform sampler2D grit;
+        varying vec4 projected;
+        varying vec3 world;
+        varying vec2 lane;
+        ${POOLS}
+        float hash(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
+        void main() {
+          vec2 uv = projected.xy / projected.w;
+          float away = distance(cameraPosition, world);
+          float pool = roadPool(grit, world.xz);
+          float fine = 1. - smoothstep(12., 55., away);
+          vec2 ripple = (vec2(texture2D(grit, world.xz * .47).r, texture2D(grit, world.zx * .39 + .5).r) - .5) * fine;
+          uv += ripple * vec2(.030, .055) * mix(1., .16, pool);
+          // Rough wet stone stretches a light towards you, so blur mostly up and down the screen.
+          float streak = mix(.16, .022, pool) * (.55 + .45 * smoothstep(3., 30., away));
+          float jitter = hash(gl_FragCoord.xy);
+          vec3 reflection = vec3(0.);
+          float total = 0.;
+          for (int i = 0; i < 8; i++) {
+            float t = (float(i) + jitter) / 8. * 2. - 1.;
+            float w = exp(-t * t * 2.6);
+            vec2 at = uv + vec2(t * .010 * sin(float(i) * 2.4), t) * streak;
+            reflection += min(texture2D(tDiffuse, at).rgb, vec3(4.5)) * w;
+            total += w;
+          }
+          // Wet stone hides faint haze and keeps the lamps: trim the floor, keep the peaks.
+          reflection = max(reflection / total - vec3(.030, .028, .036), 0.) * 1.55;
+          float facing = clamp(normalize(cameraPosition - world).y, 0., 1.);
+          float fresnel = .035 + .965 * pow(1. - facing, 4.2);
+          float strength = fresnel * mix(.62, 1.05, pool) * (1. - smoothstep(110., 230., away));
+          // Between the pools only the tops of the stones are wet.
+          float stone = roadStone(grit, lane);
+          strength *= mix(1., mix(.45 + 1.1 * smoothstep(.36, .72, stone), 1., pool), fine);
+          gl_FragColor = vec4(reflection * strength, 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    },
+  });
+  // A dedicated reflection layer skips the road, hero mesh and detail below the kerb.
+  const renderMirror = mirror.onBeforeRender;
+  mirror.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    mirror.getReflectionCamera(camera).layers.set(1);
+    renderMirror.call(mirror, renderer, scene, camera, geometry, material, group);
+  };
+  mirror.rotation.x = -Math.PI / 2;
+  mirror.position.y = 0.001;
+  const material = mirror.material as THREE.ShaderMaterial;
+  material.uniforms.grit.value = roadGrit();
+  material.transparent = true;
+  material.blending = THREE.AdditiveBlending;
+  material.depthWrite = false;
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = -1;
+  material.polygonOffsetUnits = -1;
+  return mirror;
 }

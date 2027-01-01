@@ -97,7 +97,6 @@ export function buildWheel(spec: WheelSpec, mats: WheelMaterials): THREE.Group {
     }
     sp.translate(0, spokeInner + spokeLen * 0.5, 0);
     sp.rotateX(a);
-    sp.rotateY(Math.PI * 0.5);
     sp.translate(faceX - 0.022, 0, 0);
     rimParts.push(sp.toNonIndexed());
   }

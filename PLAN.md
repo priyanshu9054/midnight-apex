@@ -3,6 +3,21 @@
 Priority order, as briefed: **driving feel > stable FPS > night city look >
 amount of content.**
 
+> **Update, 31 December 2026.** Milestones 2 to 4 are built apart from the items
+> listed under "Not built yet". The new brief asked for licensed, more detailed
+> cars, so the "Blender only" and "original design" decisions below no longer
+> apply to the race cars. They are kept as a record. See
+> [README.md](README.md) for how the game works now.
+
+## Not built yet
+
+- Drift trial event, saved leaderboards
+- Civilian traffic
+- Screen-space reflections and ambient occlusion (planar mirror and baked
+  shading are used instead)
+- Compressed textures: the art is drawn in code, so there are few files to
+  compress
+
 ## Asset pipeline: Blender only
 
 The addendum requires confirming the Blender and Tripo tools before any asset
@@ -40,7 +55,7 @@ design, never as something to reproduce.
 - [x] Vite + TypeScript + three.js 0.188, no physics engine
 - [x] Fixed 120 Hz physics with render interpolation
 - [x] Arcade bicycle model: speed-sensitive steering, separate front/rear grip,
-      handbrake drift, gradual grip recovery, light counter-steer assist
+      handbrake drift the driver balances by wheel and throttle, quick clean recovery
 - [x] Barrier collision that slides, scrubs speed and never sticks or escapes
 - [x] Chase camera with lag, corner look-ahead, speed FOV and nitro shake
 - [x] Hood camera
@@ -77,6 +92,13 @@ behind an interface with a localStorage implementation. Garage and menus.
 Tyre smoke, skid marks, sparks, speed lines. Web Audio engine tied to RPM,
 screech, nitro, collisions, original synth beat. Low/Medium/High/Ultra presets,
 instancing, chunk culling, under 200 draw calls on Medium.
+
+### Milestone 5 — Aoba Island (first stage done)
+A second track beside the city, aimed at open-world rally games: 5.7 km closed
+stage, 25 bends, 780 m of it on earth, four kinds of day, free drive.
+Not there yet: more roads and side routes (the land is about 4 km across and
+only this loop is driven), a viaduct, traffic, and car sound that changes with
+the surface.
 
 ## Decisions worth knowing
 

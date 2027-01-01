@@ -1,0 +1,56 @@
+/**
+ * Headless race: eight cars, three laps, no graphics. Run with: npm run sim:race, with -- island for the island stage,
+ * and with the name of a car, such as -- supra, to see the field when the player brings that one.
+ * The player's car is driven by the same code as the rivals so the field can be judged as a whole.
+ */
+import { CarPhysics } from '../src/car/CarPhysics';
+import { SPECS } from '../src/car/specs';
+import { live } from '../src/config/tuning';
+import { Race } from '../src/core/Race';
+import { lineup } from '../src/core/roster';
+import { buildCircuit } from '../src/world/circuit';
+import { buildStage } from '../src/world/island/stage';
+
+declare const process: { argv: string[] };
+const DT = 1 / live.sim.hz;
+const circuit = process.argv.includes('island') ? buildStage() : buildCircuit();
+const mine = process.argv.slice(2).find((a): a is keyof typeof SPECS => a in SPECS) ?? 'r34';
+const ROSTER = lineup(mine);
+const race = new Race(circuit, new CarPhysics(SPECS[mine]), ROSTER);
+const idle = { steer: 0, throttle: .62, brake: 0, handbrake: false, nitro: false };
+const drive = (race as unknown as { drive(e: unknown, dt: number): typeof idle }).drive.bind(race);
+const recovered = ROSTER.map(() => 0), hits = ROSTER.map(() => 0), knock = ROSTER.map(() => 0), top = ROSTER.map(() => 0), nitro = ROSTER.map(() => 0), slides = ROSTER.map(() => 0);
+const recover = race.recover.bind(race);
+race.recover = entry => { if (entry) recovered[entry.id]++; recover(entry); };
+race.start();
+let passes = 0, order = '', t = 0;
+const lead = new Set<number>();
+while (t < 400 && race.drivers.some(d => d.finish === null)) {
+  const player = race.drivers[0];
+  race.step(DT, race.countdown > 0 ? idle : drive(player, DT), circuit.collision);
+  t += DT;
+  race.drivers.forEach((d, i) => {
+    top[i] = Math.max(top[i], d.car.speedKmh);
+    if (d.car.lastImpact > .3 && d.car.lastImpact > knock[i] + .05) hits[i]++;
+    knock[i] = d.car.lastImpact;
+    if (d.car.nitroActive) nitro[i] += DT;
+    if (Math.abs(d.car.slipAngle) > live.drift.minAngle && d.car.speed > 8) slides[i] += DT;
+  });
+  const now = race.view().racers.map(r => r.name).join();
+  if (now !== order) { passes++; order = now; }
+  lead.add(race.view().racers.findIndex(r => r.player));
+}
+const problems: string[] = [];
+console.log(`lap length ${circuit.length.toFixed(0)} m, simulated ${t.toFixed(0)} s, ${passes} changes of order`);
+race.view().racers.forEach((r, p) => {
+  const i = ROSTER.findIndex(x => x.name === r.name);
+  console.log(`${p + 1} ${r.name.padEnd(10)} ${ROSTER[i].spec.padEnd(7)} ${(r.finish ?? NaN).toFixed(2)}s  laps ${r.times.map(v => v.toFixed(2)).join(' ')}  top ${top[i].toFixed(0)}  hits ${hits[i]}  reset ${recovered[i]}  nitro ${nitro[i].toFixed(1)}s  sideways ${slides[i].toFixed(1)}s`);
+  if (r.finish === null) problems.push(`${r.name} did not finish`);
+  if (recovered[i] > 0) problems.push(`${r.name} had to be reset ${recovered[i]} times`);
+});
+const times = race.drivers.map(d => d.finish ?? 999), spread = Math.max(...times) - Math.min(...times);
+console.log(`spread ${spread.toFixed(1)} s`);
+if (spread > 22) problems.push(`field spread ${spread.toFixed(1)} s is too wide to race`);
+if (passes < 6) problems.push('nobody overtakes');
+if (problems.length) throw new Error('race check failed\n  ' + problems.join('\n  '));
+console.log('race check passed');

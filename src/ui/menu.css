@@ -1,0 +1,239 @@
+#menu {
+  --edge: clamp(16px, 3vw, 56px);
+  /* How far the slanted sides lean past the top and bottom of the screen. */
+  --lean: 7.1vh;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  background: #05060d;
+  color: #f7f9ff;
+  font: italic 700 clamp(13px, min(1.15vw, 2.1vh), 24px)/1.15 'Rajdhani', Arial, sans-serif;
+  user-select: none;
+  transition: opacity .6s ease;
+}
+#menu.gone { opacity: 0; pointer-events: none; }
+
+#menu header {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  padding: max(var(--edge), env(safe-area-inset-top)) var(--edge) 4.5em;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  text-transform: uppercase;
+  background: linear-gradient(#04060dd9, #04060d80 45%, transparent);
+  pointer-events: none;
+  transition: opacity .35s;
+}
+#menu h1 { font-size: 2.1em; line-height: 1; letter-spacing: .02em; }
+#menu header p { font-size: 1.25em; color: #dce6f5; }
+
+/* The driver's name sits in the header; on a first visit it has the screen to itself. */
+#menu .driver {
+  position: absolute;
+  z-index: 3;
+  top: max(var(--edge), env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: .6em;
+  font-size: 1.25em;
+  text-transform: uppercase;
+  color: #cfdbee;
+  transition: opacity .3s;
+}
+#menu .driver input {
+  width: calc(var(--letters, 8) * .62em + .8em);
+  min-width: 6em;
+  max-width: 11em;
+  padding: .08em .4em .12em;
+  border: 0;
+  border-bottom: 2px solid #41dfff;
+  border-radius: 0;
+  outline: none;
+  background: #030810b3;
+  color: #fff;
+  font: inherit;
+  font-size: 1.15em;
+  user-select: text;
+}
+#menu .driver input::placeholder { color: #9fb0c8; opacity: 1; }
+#menu .driver input:hover, #menu .driver input:focus { background: #0a2436e6; }
+#menu .driver input:focus { box-shadow: 0 0 0 2px #41dfff; }
+#menu .driver button { display: none; }
+#menu.naming .driver { top: 38%; flex-wrap: wrap; justify-content: center; width: min(90vw, 24em); gap: .5em 1em; }
+#menu.naming .driver label { flex-basis: 100%; text-align: center; font-size: 1.3em; }
+#menu.naming .driver input { width: 100%; max-width: none; padding: .2em .5em .26em; font-size: clamp(26px, 2.4em, 64px); text-align: center; }
+#menu.naming .driver input:focus::placeholder { color: transparent; }
+#menu.naming .driver button {
+  display: block;
+  padding: .45em 1.6em .5em;
+  border: 0;
+  background: #41dfff;
+  color: #04121b;
+  font: inherit;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+#menu.naming .driver button:hover, #menu.naming .driver button:focus-visible { background: #fff; outline: none; }
+#menu.naming .tracks .track img { filter: brightness(.22) saturate(.6); }
+#menu.naming .about, #menu.naming footer { opacity: 0; }
+
+#menu .tracks {
+  position: absolute;
+  inset: 0 calc(-1 * var(--lean) - 2px);
+  display: flex;
+  gap: 5px;
+}
+#menu .track {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  background: #0b101c;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transform: skewX(-8deg);
+  transition: flex-grow .5s cubic-bezier(.2, .75, .2, 1);
+}
+#menu .track.on { flex-grow: 1.55; }
+#menu .track img {
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--lean));
+  width: calc(100% + 2 * var(--lean));
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--focus) 50%;
+  transform: skewX(8deg);
+  filter: brightness(.5) saturate(.75);
+  transition: filter .4s;
+}
+#menu .track.on img { filter: none; }
+#menu .track::after {
+  content: '';
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(transparent, #04060dcc 62%, #04060df0);
+}
+/* The chosen track wears a bright sill along its foot. */
+#menu .track::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background: #41dfff;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform .5s cubic-bezier(.2, .75, .2, 1);
+}
+#menu .track.on::before { transform: none; }
+
+#menu .about {
+  position: absolute;
+  z-index: 1;
+  /* The foot of a panel leans left, so text on its right needs the extra room. */
+  left: calc(var(--edge) + .6em);
+  right: calc(var(--lean) + var(--edge));
+  bottom: max(calc(var(--edge) + 2.6em), env(safe-area-inset-bottom));
+  transform: skewX(8deg);
+  display: grid;
+  gap: .5em;
+  justify-items: start;
+  text-shadow: 0 1px 6px #000c;
+}
+#menu .track:first-child .about { left: calc(1.56 * var(--lean) + var(--edge)); }
+#menu .mood { font-size: 1.15em; color: #cfdbee; }
+#menu .title {
+  font-size: clamp(30px, min(4.6vw, 9vh), 92px);
+  line-height: .92;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#menu .title i { font-size: .46em; color: #ff5aa6; vertical-align: .12em; }
+#menu .track:last-child .title i { color: #ffc53d; }
+#menu .facts { display: flex; flex-wrap: wrap; gap: .2em 1.5em; font-size: 1.2em; }
+#menu .go { margin-top: .5em; font-size: 1.35em; text-transform: uppercase; color: #41dfff; opacity: 0; transition: opacity .3s; }
+#menu .on .go { opacity: 1; }
+#menu kbd {
+  display: inline-block;
+  min-width: 1.9em;
+  margin-right: .35em;
+  padding: .08em .45em;
+  border: 1px solid #d5e5ff9e;
+  border-radius: .22em;
+  background: #030810b3;
+  color: #fff;
+  font: normal 700 .84em/1.3 'Rajdhani', Arial, sans-serif;
+  text-align: center;
+  text-transform: uppercase;
+}
+#menu footer {
+  position: absolute;
+  z-index: 2;
+  right: var(--edge);
+  bottom: max(1.1em, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 1.5em;
+  font-size: .95em;
+  text-transform: uppercase;
+  color: #cfdbee;
+  pointer-events: none;
+  transition: opacity .3s;
+}
+#menu .loading {
+  position: absolute;
+  z-index: 2;
+  left: var(--edge);
+  bottom: max(1.1em, env(safe-area-inset-bottom));
+  font-size: 1.15em;
+  color: #dce6f5;
+  opacity: 0;
+  transition: opacity .3s .15s;
+}
+
+/* One track fills the screen while it loads. */
+#menu.chosen .track { cursor: default; }
+#menu.chosen .track.on { flex-grow: 1; }
+#menu.chosen .track.off { flex-grow: 0; }
+#menu.chosen .tracks { gap: 0; }
+#menu.chosen .track .about { left: calc(1.56 * var(--lean) + var(--edge)); }
+#menu.chosen header p, #menu.chosen .driver, #menu.chosen footer, #menu.chosen .track.off .about, #menu.chosen .go { opacity: 0; }
+#menu.chosen .loading { opacity: 1; }
+
+@media (hover: none) { #menu footer { display: none; } #menu .go kbd { display: none; } }
+
+/* Tall screens stack the tracks. */
+@media (max-aspect-ratio: 1/1) {
+  #menu { --lean: 0px; }
+  #menu .tracks { flex-direction: column; inset: 0; }
+  #menu .track, #menu .track img, #menu .about { transform: none; }
+  #menu .about { bottom: calc(var(--edge) + .6em); }
+  #menu .track .about, #menu .track:first-child .about { left: var(--edge); }
+  #menu .track:last-child .about { bottom: calc(var(--edge) + 2.4em); }
+  #menu .track::after { inset: 25% 0 0; }
+  #menu .title { font-size: clamp(30px, 10vw, 76px); }
+}
+/* No room between the title and the prompt: the name goes under them. */
+@media (max-width: 760px) {
+  #menu .driver { top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.4em); left: var(--edge); transform: none; }
+  #menu.naming .driver { top: 30%; left: 50%; transform: translateX(-50%); }
+}
+@media (max-height: 430px) {
+  #menu.naming .driver { top: 24%; }
+  #menu .mood, #menu .go { display: none; }
+  #menu header { padding-bottom: 2em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #menu, #menu * , #menu *::before { transition: none !important; }
+}

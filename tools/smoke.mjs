@@ -183,8 +183,13 @@ await cdp.key('down', KEYS.w);
 await sleep(2200);
 await cdp.screenshot(`${OUT}/06-hood-camera.png`);
 await cdp.key('up', KEYS.w);
-await cdp.key('down', KEYS.c);
-await cdp.key('up', KEYS.c);
+// Step through the other cameras until the chase view is back.
+for (let i = 0; i < 6 && await cdp.evaluate(`window.__game.camera.mode !== 'chase'`); i++) {
+  await cdp.key('down', KEYS.c);
+  await cdp.key('up', KEYS.c);
+  await sleep(120);
+}
+if (await cdp.evaluate(`window.__game.camera.mode !== 'chase'`)) problems.push('the camera key never returned to the chase view');
 
 // --------------------------------------------------------- tuning panel
 await cdp.send('Input.dispatchKeyEvent', {

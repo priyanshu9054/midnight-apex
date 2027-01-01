@@ -1,9 +1,21 @@
 import * as THREE from 'three';
 import { live } from '../config/tuning';
 import type { CarSnapshot } from '../car/CarPhysics';
-import { clamp01, damp, dampAngle, lerp } from '../util/math';
+import { eyesOf } from '../car/garage';
+import { clamp, clamp01, damp, dampAngle, lerp, smoothstep } from '../util/math';
 
-export type CameraMode = 'chase' | 'hood';
+const modes = ['chase', 'hood', 'bumper', 'cockpit'] as const;
+export type CameraMode = typeof modes[number];
+
+export interface CameraState {
+  slipAngle: number;
+  nitro: number;
+  impact: number;
+  /** Forward acceleration in m/s². Pushes the camera back and pulls it in under braking. */
+  aLong: number;
+  /** Tyres on rough ground or kerbs shake the view. */
+  rough: number;
+}
 
 /**
  * Chase rig with deliberate lag. The look direction is blended between where
@@ -12,104 +24,165 @@ export type CameraMode = 'chase' | 'hood';
  */
 export class ChaseCamera {
   mode: CameraMode = 'chase';
+  /** Where the onboard cameras sit in the car being driven. */
+  eyes = eyesOf('r34');
 
   private readonly pos = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
+  private readonly velocity = new THREE.Vector3();
   private yaw = 0;
   private fov = live.camera.fovBase;
   private shake = 0;
+  private knock = 0;
+  private stretch = 0;
+  private tilt = 0;
+  private time = 0;
   private readonly tmp = new THREE.Vector3();
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
 
   toggle(): CameraMode {
-    this.mode = this.mode === 'chase' ? 'hood' : 'chase';
+    this.velocity.set(0, 0, 0);
+    this.mode = modes[(modes.indexOf(this.mode) + 1) % modes.length];
     return this.mode;
   }
 
   reset(snapshot: CarSnapshot): void {
+    this.velocity.set(0, 0, 0);
     this.yaw = snapshot.yaw;
-    this.pos.set(snapshot.x, 2, snapshot.z);
-    this.look.set(snapshot.x, 1, snapshot.z);
+    this.stretch = this.tilt = this.knock = this.shake = 0;
+    const { distance, height, lookAhead, lookHeight } = live.camera;
+    const sx = Math.sin(this.yaw);
+    const sz = Math.cos(this.yaw);
+    this.pos.set(snapshot.x - sx * distance, height, snapshot.z - sz * distance);
+    this.look.set(snapshot.x + sx * lookAhead, lookHeight, snapshot.z + sz * lookAhead);
     this.fov = live.camera.fovBase;
   }
 
-  update(dt: number, s: CarSnapshot, slipAngle: number, nitroBlend: number, impact: number): void {
+  update(dt: number, s: CarSnapshot, state: CameraState): void {
     const c = live.camera;
     const speedT = clamp01(s.speed / live.engine.maxSpeed);
+    this.time += dt;
+    this.knock = Math.max(damp(this.knock, 0, 7, dt), state.impact);
+    this.tilt = damp(this.tilt, s.roll * .35 + Math.sin(state.slipAngle) * c.driftTilt, 5, dt);
 
-    if (this.mode === 'hood') {
-      this.updateHood(dt, s, speedT, nitroBlend, impact);
+    if (this.mode !== 'chase') {
+      this.updateOnboard(dt, s, speedT, state);
       return;
     }
 
     // Turn the rig into the direction of travel, not just the car's heading.
-    const travelYaw = s.yaw + slipAngle * c.slipLook;
+    const travelYaw = s.yaw + state.slipAngle * c.slipLook;
     this.yaw = dampAngle(this.yaw, travelYaw, c.rotationLag, dt);
 
-    const dist = c.distance + c.speedPullback * speedT;
+    // Weight on the camera: it falls behind under power and closes up under the brakes.
+    const pull = clamp(state.aLong * c.accelLag, -.75, .7) + state.nitro * .55;
+    this.stretch = damp(this.stretch, pull, state.nitro > .1 ? 5 : 3.2, dt);
+    const dist = c.distance + c.speedPullback * speedT + this.stretch;
     const sy = Math.sin(this.yaw);
     const cy = Math.cos(this.yaw);
 
-    this.tmp.set(s.x - sy * dist, c.height + s.heave * 0.5, s.z - cy * dist);
-    const posRate = c.positionLag * (1 + speedT * 0.4);
-    this.pos.x = damp(this.pos.x, this.tmp.x, posRate, dt);
-    this.pos.y = damp(this.pos.y, this.tmp.y, posRate * 1.5, dt);
-    this.pos.z = damp(this.pos.z, this.tmp.z, posRate, dt);
+    this.tmp.set(s.x - sy * dist, c.height - .16 * speedT + s.heave * 0.5, s.z - cy * dist);
+    // Analytic critically damped spring with forward velocity compensation.
+    const omega = c.positionLag * 2.5;
+    const decay = Math.exp(-omega * dt);
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const motion = axis === 'y' ? 0 : (axis === 'x' ? sy : cy) * s.speed;
+      const error = this.pos[axis] - this.tmp[axis] + motion * dt;
+      const impulse = this.velocity[axis] - motion + omega * error;
+      this.pos[axis] = this.tmp[axis] + (error + impulse * dt) * decay;
+      this.velocity[axis] = motion + (this.velocity[axis] - motion - omega * impulse * dt) * decay;
+    }
 
     // Look at a point ahead of the car along the travel direction.
-    const lsy = Math.sin(this.yaw);
-    const lcy = Math.cos(this.yaw);
-    this.tmp.set(s.x + lsy * c.lookAhead, c.lookHeight, s.z + lcy * c.lookAhead);
+    this.tmp.set(s.x + sy * c.lookAhead, c.lookHeight, s.z + cy * c.lookAhead);
     this.look.lerp(this.tmp, 1 - Math.exp(-c.rotationLag * 1.6 * dt));
-
-    this.applyShake(dt, speedT, nitroBlend, impact);
 
     this.camera.position.copy(this.pos);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.look);
     // A touch of camera roll sells the cornering load.
-    this.camera.rotateZ(s.roll * 0.35);
+    this.camera.rotateZ(this.tilt);
+    this.applyShake(dt, speedT, state, 1);
 
-    this.setFov(dt, lerp(c.fovBase, c.fovMax, easeFov(speedT, nitroBlend)));
+    this.setFov(dt, lerp(c.fovBase, c.fovMax, easeFov(speedT, state.nitro)));
   }
 
-  private updateHood(
-    dt: number,
-    s: CarSnapshot,
-    speedT: number,
-    nitroBlend: number,
-    impact: number,
-  ): void {
+  /**
+   * The walk around the grid before the lights: low past the player's nose,
+   * along the front row at wheel height, then up and over into the chase view.
+   * `t` runs 0 to 1.
+   */
+  introduction(s: CarSnapshot, t: number): void {
+    const c = live.camera;
+    const put = (x: number, y: number, z: number, tx: number, ty: number, tz: number, fov: number, roll = 0) => {
+      const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
+      this.camera.position.set(s.x + x * cos + z * sin, y, s.z - x * sin + z * cos);
+      this.camera.up.set(0, 1, 0);
+      this.camera.lookAt(s.x + tx * cos + tz * sin, ty, s.z - tx * sin + tz * cos);
+      this.camera.rotateZ(roll);
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    };
+    if (t < .34) {
+      const k = smoothstep(-.1, 1.1, t / .34);
+      put(lerp(-2.9, -1.5, k), lerp(.42, .62, k), lerp(4.4, 4.9, k), lerp(.2, -.1, k), .62, lerp(1.1, .4, k), 38, lerp(.05, .02, k));
+    } else if (t < .66) {
+      const k = smoothstep(-.1, 1.1, (t - .34) / .32);
+      put(lerp(7.1, -5.7, k), .55, lerp(-2.4, -1.5, k), lerp(4.6, -4.4, k), .72, 5.2, 46);
+    } else {
+      const k = smoothstep(0, 1, (t - .66) / .34);
+      const h = lerp(4.9, c.height, k);
+      put(lerp(3.2, 0, k), h, lerp(-10.5, -c.distance, k), 0, lerp(1.6, c.lookHeight, k), c.lookAhead, lerp(58, c.fovBase, k));
+    }
+  }
+
+  /** Slow orbit behind the results sheet. */
+  celebrate(s: CarSnapshot, time: number): void {
+    const a = s.yaw + 2.5 + time * .16, r = 5.6 + Math.sin(time * .21) * .7;
+    this.camera.position.set(s.x + Math.sin(a) * r, 1.05 + .35 * Math.sin(time * .17), s.z + Math.cos(a) * r);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(s.x, .72, s.z);
+    this.camera.fov = 46;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private updateOnboard(dt: number, s: CarSnapshot, speedT: number, state: CameraState): void {
     const c = live.camera;
     const sy = Math.sin(s.yaw);
     const cy = Math.cos(s.yaw);
-    const [ox, oy, oz] = c.hoodOffset;
-
-    this.pos.set(s.x + sy * oz + cy * ox, oy + s.heave, s.z + cy * oz - sy * ox);
+    const [ox, oy, oz] = this.eyes[this.mode as keyof typeof this.eyes];
+    // The driver's head sways against the car; a camera bolted to the bumper does not.
+    const sway = this.mode === 'cockpit' ? 1 : 0;
+    this.stretch = damp(this.stretch, clamp(-state.aLong * .006, -.06, .07) * sway, 6, dt);
+    this.pos.set(s.x + sy * (oz + this.stretch) + cy * ox, oy + s.heave, s.z + cy * (oz + this.stretch) - sy * ox);
     this.yaw = s.yaw;
 
-    this.tmp.set(s.x + sy * 30, oy + s.pitch * 14, s.z + cy * 30);
+    const aim = s.yaw + s.steerAngle * .22 * sway + state.slipAngle * .25;
+    this.tmp.set(this.pos.x + Math.sin(aim) * 30, oy + s.heave - (s.pitch * 9 + .55), this.pos.z + Math.cos(aim) * 30);
+    if (this.look.distanceTo(this.tmp) > 20) this.look.copy(this.tmp);
     this.look.lerp(this.tmp, 1 - Math.exp(-18 * dt));
-
-    this.applyShake(dt, speedT, nitroBlend, impact);
 
     this.camera.position.copy(this.pos);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.look);
-    this.camera.rotateZ(s.roll * 0.9);
-    this.setFov(dt, lerp(c.hoodFovBase, c.hoodFovMax, easeFov(speedT, nitroBlend)));
+    this.camera.rotateZ(s.roll * 0.9 + this.tilt * .4);
+    this.applyShake(dt, speedT, state, .45);
+    this.setFov(dt, lerp(c.hoodFovBase, c.hoodFovMax, easeFov(speedT, state.nitro)));
   }
 
-  private applyShake(dt: number, speedT: number, nitroBlend: number, impact: number): void {
+  /** Small rotations read as vibration without the car sliding about in frame. */
+  private applyShake(dt: number, speedT: number, state: CameraState, scale: number): void {
     const c = live.camera;
-    const target = c.shakeNitro * nitroBlend + c.shakeSpeed * speedT * speedT + impact * 0.35;
-    this.shake = damp(this.shake, target, 12, dt);
-    if (this.shake < 1e-4) return;
-    const t = performance.now() * 0.001;
-    this.pos.x += Math.sin(t * 47.3) * this.shake;
-    this.pos.y += Math.sin(t * 61.7) * this.shake * 0.7;
-    this.pos.z += Math.sin(t * 53.1) * this.shake;
+    const target = c.shakeNitro * state.nitro + c.shakeSpeed * speedT ** 2.4 + state.rough * .3 * clamp01(speedT * 4);
+    this.shake = damp(this.shake, target, 10, dt);
+    const t = this.time, k = this.shake * scale, hit = this.knock * this.knock * scale;
+    if (k + hit < 1e-4) return;
+    const n = (f: number, p: number) => Math.sin(t * f + p) * .6 + Math.sin(t * f * 1.73 + p * 2.1) * .4;
+    this.camera.rotateX(n(43, 0) * k * .075 + n(29, 1) * hit * .045);
+    this.camera.rotateY(n(37, 2) * k * .065 + n(23, 4) * hit * .05);
+    this.camera.rotateZ(n(31, 5) * k * .05 + n(19, 3) * hit * .06);
+    this.camera.position.y += n(51, 1) * k * .10 + n(33, 2) * hit * .12;
   }
 
   private setFov(dt: number, target: number): void {
@@ -123,5 +196,5 @@ export class ChaseCamera {
 
 /** FOV ramps late so the sense of speed arrives with the top end. */
 function easeFov(speedT: number, nitroBlend: number): number {
-  return clamp01(speedT * speedT * 0.9 + nitroBlend * 0.35);
+  return clamp01(Math.pow(speedT, 1.6) * .82 + nitroBlend * 0.32);
 }

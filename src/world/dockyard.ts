@@ -57,7 +57,7 @@ export function buildContainerYard(
           slots.push({
             x: frame.pos.x + frame.right.x * depth * side + frame.tangent.x * jitter,
             z: frame.pos.z + frame.right.z * depth * side + frame.tangent.z * jitter,
-            yaw: yaw + (rng() - 0.5) * 0.04,
+            yaw: yaw + Math.PI / 2 + (rng() - 0.5) * 0.04,
             y: k * spec.h,
             long,
             tint: new THREE.Color(CONTAINER_COLOURS[Math.floor(rng() * CONTAINER_COLOURS.length)]),
@@ -73,7 +73,7 @@ export function buildContainerYard(
     if (!mine.length) continue;
     const mesh = new THREE.InstancedMesh(
       containerGeometry(spec),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.32 }),
+      new THREE.MeshStandardMaterial({ map: containerPaint(), roughness: 0.62, metalness: 0.18 }),
       mine.length,
     );
     const m = new THREE.Matrix4();
@@ -94,24 +94,50 @@ export function buildContainerYard(
   return out;
 }
 
-/** Corrugated container: a box plus vertical ribs, built once and instanced. */
-function containerGeometry(spec: { l: number; w: number; h: number }): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const body = new THREE.BoxGeometry(spec.l, spec.h - 0.12, spec.w);
-  body.translate(0, spec.h / 2, 0);
-  parts.push(body);
-
-  // Top and bottom rails, and corner castings: the silhouette that reads.
-  for (const y of [0.06, spec.h - 0.06]) {
-    const rail = new THREE.BoxGeometry(spec.l + 0.04, 0.12, spec.w + 0.04);
-    rail.translate(0, y, 0);
-    parts.push(rail);
+/** Bake repeating pressed-steel folds and stencils into the shared box material. */
+function containerPaint() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#bebebe';
+  ctx.fillRect(0,0,1024,256);
+  for (let x = 16; x < 1000; x += 36) {
+    ctx.fillStyle = '#777';
+    ctx.fillRect(x,10,23,236);
+    ctx.fillStyle = '#ddd';
+    ctx.fillRect(x+4,10,16,236);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x+20,10,3,236);
   }
-  const ribs = Math.round(spec.l / 0.42);
-  for (let i = 1; i < ribs; i++) {
-    const rib = new THREE.BoxGeometry(0.075, spec.h - 0.3, spec.w + 0.035);
-    rib.translate(-spec.l / 2 + (i * spec.l) / ribs, spec.h / 2, 0);
-    parts.push(rib);
+  ctx.fillStyle = '#171b25bc';
+  ctx.fillRect(74,67,446,102);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'italic 900 73px sans-serif';
+  ctx.fillText('PACIFIC',104,145);
+  ctx.font = 'bold 19px monospace';
+  ctx.fillText('MAEU  420176  8',781,43);
+  ctx.fillText('45G1',781,70);
+  for (let i = 0; i < 1500; i++) {
+    ctx.fillStyle = '#43211633';
+    ctx.fillRect(Math.random()*1024,Math.random()*256,2,Math.random()*12);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function containerGeometry(spec: { l: number; w: number; h: number }): THREE.BufferGeometry {
+  const body = new THREE.BoxGeometry(spec.l,spec.h-.12,spec.w);
+  const uv = body.attributes.uv;
+  for (let i = 0; i < 16; i++) uv.setX(i,uv.getX(i)*.12+.56);
+  const parts = [body.translate(0,spec.h/2,0)];
+  for (const y of [.06,spec.h-.06]) {
+    const rail = new THREE.BoxGeometry(spec.l+.04,.12,spec.w+.04);
+    const map = rail.attributes.uv;
+    for (let i = 0; i < map.count; i++) map.setY(i,.01);
+    parts.push(rail.translate(0,y,0));
   }
   return mergeAll(parts)!;
 }
@@ -248,7 +274,7 @@ export function buildFloodMasts(
     color: 0x14100a, emissive: PALETTE.amber, emissiveIntensity: 5.0, roughness: 0.3,
   })));
   const poolMesh = new THREE.Mesh(mergeAll(pools)!, new THREE.MeshBasicMaterial({
-    map: glow, color: PALETTE.cyan, transparent: true, opacity: 0.22,
+    map: glow, color: PALETTE.cyan, transparent: true, opacity: 0.07,
     blending: THREE.AdditiveBlending, depthWrite: false,
   }));
   poolMesh.renderOrder = 1;

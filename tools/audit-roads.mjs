@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { CdpSession, KEYS, launchChrome, sleep } from './cdp.mjs';
 
 const OUT = process.argv[2] ?? 'shots/phase0';
-const BASE = process.argv[3] ?? 'http://127.0.0.1:5173/';
+const BASE = process.argv[3] ?? 'http://127.0.0.1:5173/?scene=street';
 mkdirSync(OUT, { recursive: true });
 
 const errors = [];

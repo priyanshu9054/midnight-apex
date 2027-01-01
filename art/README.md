@@ -9,11 +9,26 @@ art/
   scripts/
     measure_ref.py   measures the reference shell into body_profile.py
     build_car.py     entry point: builds, previews, unwraps and exports
-    body_profile.py  the car's shape, as a table of control cross-sections
-    car_details.py   lamps, grilles, vents, aero, panel gaps, interior
+    body_profile.py  axle and wheel dimensions, legacy measurement table
+    coachwork.py     body and glass profiles, fascia, lighting, aero and vinyl
+    car_details.py   interior and effect markers
     car_wheel.py     one wheel, reused four times
     carlib.py        profile maths, lofting, booleans, Blender plumbing
 ```
+
+## The race cars
+
+`scripts/import_cars.sh` turns the licensed source models into the cars in
+`public/models/cars/`. The sources are not in the repository: download them from
+the links in [CREDITS.md](../CREDITS.md) into `art/sources/`, each named after
+the first eight characters of its model id, such as `f040d64e.glb`. `import_cars.py`
+holds the measurements and part rules for each car.
+
+`scripts/build_crowd.py` builds the spectators, and `scripts/make_music.mjs`
+composes and renders the soundtrack.
+
+The rest of this page is about the earlier hand-built coupe, `car.glb`, which the
+game now uses only if the R34 fails to load.
 
 ## Rebuilding the car
 
@@ -31,33 +46,25 @@ Useful flags after `--`: `--preview`, `--clay` (matte override), `--ortho`
 The script writes `art/car.blend` and `public/models/car.glb`, and refuses to
 export if any required node is missing.
 
-## Measuring the reference
+## Coupe geometry
 
-```bash
-/Applications/Blender.app/Contents/MacOS/Blender --background \
-    --python art/scripts/measure_ref.py
-```
+The player car uses a 4.60 m nominal length, 1.78 m shell width, 1.36 m roof
+height and 2.66 m wheelbase from the supplied design sheet. Mirrors, tyres
+and exhaust outlets extend beyond the shell. The wheels use independent
+game-driven pivots. The body carries the metallic blue vinyl as a separate
+material so the garage can recolour the silver paint.
 
-Imports the reference body shell from git-ignored `references/`, clips the
-sprue frame and the parts row off it, scales it to the spec box
-(4.60 x 1.78 x 1.36 m), then raycasts a grid at it to recover the half-width
-at every height of every station. The eight key points per station are fitted
-to that profile and written straight into `body_profile.py` — which is why
-that table says not to hand-edit it.
+The V2 kit-card body STL supplied in the project ZIP provided the roofline,
+windscreen rake and front and rear curvature. The measured samples live in
+`coachwork.py`. They exclude the print rails and adjacent parts. The nose
+uses half of the measured setback to accommodate the custom bumper and
+projector housings. The ZIP is optional when rebuilding.
 
-The reference mesh is never copied into the model: only the numbers are.
-
-## The design
-
-An original late-1990s Japanese widebody GT coupe: long flat bonnet, boxy
-upright glasshouse with a steep rear screen and short notchback deck, slab
-sides with a hard shoulder crease, arch flares outboard of the slab at the
-axles only, quad round tail lamps and a swan-neck wing.
-
-Proportions are drawn from that archetype — the reference photographs the
-owner supplied are of a real production car, so they informed the stance and
-nothing else. No badge, grille signature, livery or model name is reproduced,
-nothing is a replica, and the photographs are git-ignored and never shipped.
+Edit the station table and canopy rings in `coachwork.py` for silhouette
+changes. The front and rear openings are cut before projecting the side
+graphics. The plate, badges, interior layout and twin outlets are adaptations
+for Midnight Apex. Use `--blockout --preview --clay` to review the shell
+and wheels without overwriting the game model.
 
 ## Pipeline notes
 

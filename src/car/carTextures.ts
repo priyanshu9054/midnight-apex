@@ -1,0 +1,276 @@
+import * as THREE from 'three';
+
+/** Everything here is drawn at load time: no manufacturer or sponsor artwork ships with the game. */
+export type LiveryStyle = 'wangan' | 'volt' | 'drift' | 'rally' | 'pinstripe' | 'split' | 'slash';
+
+const JP = '"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans CJK JP","Yu Gothic",sans-serif';
+const cache = new Map<string, THREE.Texture>();
+
+function canvas(w: number, h: number) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return [c, c.getContext('2d')!] as const;
+}
+
+function texture(c: HTMLCanvasElement, colour = true) {
+  const t = new THREE.CanvasTexture(c);
+  if (colour) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** A rear plate in the Japanese layout with made-up numbers. */
+export function makePlate(text: string): THREE.Texture {
+  const key = 'plate:' + text;
+  let t = cache.get(key);
+  if (t) return t;
+  const [c, g] = canvas(256, 128);
+  const [area, kana, number] = text.split('|');
+  g.fillStyle = '#e9eadf'; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = '#8d9188'; g.lineWidth = 5; g.strokeRect(3, 3, 250, 122);
+  g.fillStyle = '#10462e'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `600 27px ${JP}`; g.fillText(area, 128, 25);
+  g.font = `600 33px ${JP}`; g.fillText(kana, 27, 80);
+  g.font = '700 74px "Helvetica Neue",Arial,sans-serif'; g.fillText(number, 146, 82, 200);
+  g.fillStyle = '#b9bcb2'; for (const x of [46, 210]) { g.beginPath(); g.arc(x, 20, 6, 0, 7); g.fill(); }
+  t = texture(c); cache.set(key, t);
+  return t;
+}
+
+/** The colours of a livery that have to change so it still shows on the paint under it. */
+interface Inks { slash: string; wangan: string; volt: string; voltEdge: string; gold: string; panel: string; word: string }
+
+export function inksFor(paint: number): Inks {
+  const { r, g, b } = new THREE.Color(paint), light = .2126 * r + .7152 * g + .0722 * b;
+  const pale = light > .4, deep = light < .15;
+  return {
+    slash: b > .4 && b > r * 1.6 && b > g * 1.2 ? '#eef2f7' : SLASH_BLUE,
+    wangan: pale ? '#12161d' : '#e8edf2',
+    volt: deep ? '#eef3f7' : '#11151c', voltEdge: deep ? '#11151c' : '#f5f7fa',
+    gold: pale ? '#1b1e25' : '#d9b25a',
+    panel: light < .03 ? '#c3c8d0' : '#0d0f14', word: deep ? '#eef3f7' : '#0d0f14',
+  };
+}
+
+/** Both flanks of the car: the upper half is the left side, the lower half the right. */
+export function makeLivery(style: LiveryStyle, paint: number): THREE.Texture {
+  const inks = inksFor(paint);
+  const key = `livery:${style}:${Object.values(inks).join()}`;
+  let t = cache.get(key);
+  if (t) return t;
+  const W = 2048, H = 1024;
+  const [c, g] = canvas(W, H);
+  for (const left of [true, false]) {
+    g.save();
+    g.beginPath(); g.rect(0, left ? 0 : H / 2, W, H / 2); g.clip();
+    g.translate(0, left ? 0 : H / 2);
+    // Shapes are drawn nose to the left, then mirrored for the right flank. Lettering never is.
+    g.save();
+    if (!left) { g.translate(W, 0); g.scale(-1, 1); }
+    shapes(g, style, inks);
+    g.restore();
+    letters(g, style, inks, left ? (x: number) => x : (x: number) => W - x);
+    g.restore();
+  }
+  t = texture(c); cache.set(key, t);
+  return t;
+}
+
+const poly = (g: CanvasRenderingContext2D, fill: string, ...p: number[]) => {
+  g.fillStyle = fill; g.beginPath(); g.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+  g.closePath(); g.fill();
+};
+
+// The car runs from about x=60 to x=1990; the sill sits near y=430 and the window line near y=150.
+function shapes(g: CanvasRenderingContext2D, style: LiveryStyle, inks: Inks) {
+  const blade = (fill: string, x: number, y: number, len: number, h: number, lean = 60) =>
+    poly(g, fill, x, y + h, x + lean, y, x + len, y - h * .4, x + len - lean, y + h * .6);
+  if (style === 'slash') { slashes(g, inks.slash); return; }
+  if (style === 'wangan') {
+    for (let i = 0; i < 7; i++) blade(i % 3 === 1 ? '#19d3b4' : inks.wangan, 700 + i * 165, 372 - i * 34, 520 - i * 30, 34 - i * 2, 90);
+    blade('#19d3b4', 480, 405, 900, 12, 30);
+    for (let i = 0; i < 16; i++) poly(g, inks.wangan, 1380 + i * 34, 250 - i * 5, 1400 + i * 34, 210 - i * 6, 1412 + i * 34, 210 - i * 6, 1392 + i * 34, 250 - i * 5);
+  } else if (style === 'volt') {
+    poly(g, inks.volt, 60, 470, 60, 352, 720, 372, 1240, 318, 2048, 196, 2048, 262, 1300, 402, 760, 470);
+    poly(g, '#1c8fe6', 420, 372, 1210, 296, 2048, 150, 2048, 190, 1240, 326, 720, 380);
+    poly(g, '#35d07a', 760, 326, 1260, 262, 1900, 140, 1900, 156, 1270, 288, 800, 338);
+    for (let i = 0; i < 9; i++) blade(inks.volt, 1330 + i * 62, 232 - i * 8, 58, 20, 24);
+  } else if (style === 'drift') {
+    poly(g, '#f2f4f7', 0, 512, 0, 390, 640, 420, 1120, 300, 2048, 236, 2048, 512);
+    poly(g, '#ff2f77', 0, 372, 660, 402, 1120, 282, 2048, 214, 2048, 236, 1130, 306, 650, 424, 0, 396);
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = i % 2 ? '#ff2f77' : '#2a2f3a';
+      g.globalAlpha = .85; g.beginPath(); g.arc(1080 + (i * 97) % 760, 330 + (i * 53) % 130, 4 + (i * 7) % 15, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+  } else if (style === 'rally') {
+    for (const [y, f, h] of [[318, '#f5f6f8', 26], [352, '#e02330', 26], [386, '#1d2a6b', 26]] as const) poly(g, f, 0, y + h, 0, y, 2048, y - 70, 2048, y - 70 + h);
+  } else if (style === 'pinstripe') {
+    g.lineWidth = 5; g.strokeStyle = inks.gold;
+    for (const y of [300, 314]) { g.beginPath(); g.moveTo(40, y + 26); g.bezierCurveTo(700, y + 30, 1200, y - 10, 2010, y - 52); g.stroke(); }
+  } else {
+    poly(g, inks.panel, 1010, 512, 1230, 0, 2048, 0, 2048, 512);
+    poly(g, '#f1a31c', 960, 512, 1180, 0, 1212, 0, 992, 512);
+  }
+}
+
+export const SLASH_BLUE = '#2a6cf0';
+
+/** Height of a curve given as x, y pairs. */
+const curve = (points: number[]) => (x: number) => {
+  for (let i = 2; i < points.length; i += 2) if (x <= points[i]) {
+    const t = Math.max(0, (x - points[i - 2]) / (points[i] - points[i - 2]));
+    return points[i - 1] + (points[i + 1] - points[i - 1]) * t;
+  }
+  return points[points.length - 1];
+};
+
+/** Two bands of blue cut into leaning slats: one climbs from the door to the tail, one runs along the sill. */
+function slashes(g: CanvasRenderingContext2D, ink: string) {
+  const slats = (cuts: number[], top: (x: number) => number, bottom: (x: number) => number, lean: number, gap: number) => {
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const a = cuts[i], b = cuts[i + 1] - gap, p = [a, bottom(a)];
+      for (let k = 0; k <= 4; k++) { const x = a + lean + (b - a) * k / 4; p.push(x, top(x)); }
+      for (let k = 4; k >= 1; k--) { const x = a + (b - a) * k / 4; p.push(x, bottom(x)); }
+      poly(g, ink, ...p);
+    }
+  };
+  slats([720, 772, 836, 908, 988, 1074, 1172, 1284, 1408, 1544, 1690, 1846, 2030],
+    curve([720, 372, 850, 336, 1010, 290, 1200, 247, 1380, 201, 1570, 164, 1760, 141, 2048, 124]),
+    curve([720, 374, 850, 365, 1010, 336, 1200, 297, 1380, 270, 1570, 238, 1760, 220, 2048, 212]), 44, 15);
+  slats([742, 800, 858, 922, 994, 1074, 1164, 1264, 1376, 1470],
+    curve([742, 398, 880, 378, 1080, 346, 1290, 312, 1520, 290]), () => 456, 58, 15);
+  // Behind the rear wheel the blades open out towards the bumper.
+  poly(g, ink, 1786, 396, 1822, 330, 1930, 262, 2048, 240, 2048, 300, 1900, 350);
+  poly(g, ink, 1786, 440, 1806, 408, 1920, 350, 2048, 322, 2048, 372, 1900, 420);
+  // Fine slats on the corner of the front bumper.
+  for (let i = 0; i < 6; i++) poly(g, ink, 168 + i * 19, 450, 196 + i * 19, 372 + (5 - i) * 9, 207 + i * 19, 368 + (5 - i) * 9, 180 + i * 19, 450);
+}
+
+/**
+ * Small print for the bonnet, kept in a corner of the sheet that no flank uses.
+ * It lands on a patch .42 m wide and .30 m deep, so it is drawn stretched.
+ */
+function bonnetPrint(g: CanvasRenderingContext2D, ink: string) {
+  g.save();
+  g.scale(3.57, 1);
+  g.fillStyle = ink; g.textAlign = 'left'; g.textBaseline = 'middle';
+  ['KAZE OIL', 'HIBANA', 'TORQ9', 'ENDURA'].forEach((name, i) => {
+    g.font = `italic 800 ${[19, 16, 20, 16][i]}px "Helvetica Neue",Arial,sans-serif`; g.fillText(name, 6 + (i % 2) * 9, 13 + i * 24, 126);
+  });
+  g.restore();
+}
+
+function letters(g: CanvasRenderingContext2D, style: LiveryStyle, inks: Inks, at: (x: number) => number) {
+  const word = (text: string, x: number, y: number, px: number, fill: string, font = '900 italic', edge = '') => {
+    g.font = `${font} ${px}px "Arial Black","Helvetica Neue",${JP}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (edge) { g.strokeStyle = edge; g.lineWidth = px * .12; g.lineJoin = 'round'; g.strokeText(text, at(x), y); }
+    g.fillStyle = fill; g.fillText(text, at(x), y);
+  };
+  const stack = (names: string[], x: number, y: number, fill: string) => names.forEach((n, i) => word(n, x, y + i * 26, 19, fill, '800'));
+  if (style === 'slash') {
+    word('KAZE', 212, 303, 25, inks.slash, '900 italic'); word('TORQ9', 212, 336, 21, inks.slash, '900 italic');
+    bonnetPrint(g, inks.slash);
+  } else if (style === 'wangan') {
+    word('湾岸', 1010, 300, 104, inks.wangan, '900'); word('NIGHT RUNNERS', 1010, 382, 34, '#19d3b4');
+    stack(['KAZE OIL', 'TORQ9', 'HIBANA'], 560, 340, inks.wangan);
+  } else if (style === 'volt') {
+    word('VOLTEX 9', 1030, 262, 78, inks.volt); word('雷', 1580, 300, 96, inks.voltEdge, '900', inks.volt);
+    stack(['ENDURA', 'KAZE OIL', 'TORQ9', 'R-LINE'], 600, 262, inks.volt);
+  } else if (style === 'drift') {
+    word('ドリフト', 1010, 366, 92, '#20242e', '900'); word('SIDEWAYS CLUB', 1010, 440, 34, '#ff2f77');
+    stack(['HIBANA', 'KAZE OIL', 'TORQ9'], 560, 300, '#f4f6f8');
+  } else if (style === 'rally') {
+    word('24', 1010, 268, 150, '#f5f6f8', '900 italic', '#1d2a6b'); stack(['TORQ9', 'ENDURA'], 1500, 246, '#f5f6f8');
+  } else if (style === 'pinstripe') {
+    word('MIDNIGHT APEX', 1030, 392, 44, inks.gold, '700 italic');
+  } else {
+    word('夜', 1560, 280, 170, '#f1a31c', '900'); word('KUROGANE', 640, 372, 58, inks.word);
+  }
+}
+
+/** Lettering across the tail, projected from behind. Covers x from .8 to -.8 m and y from .42 to 1.22 m. */
+export function makeBadge(id: string): THREE.Texture | null {
+  if (!['r34', 'evo', 'supra', 's15', 'rx7', 'r32'].includes(id)) return null;
+  const key = 'badge:' + id;
+  let t = cache.get(key);
+  if (t) return t;
+  const [c, g] = canvas(1024, 512);
+  // Metres on the car to pixels on the canvas.
+  const X = (x: number) => (.8 - x) * 640, Y = (y: number) => (1.22 - y) * 640;
+  const say = (text: string, x: number, y: number, size: number, fill: string, font: string, spacing = 0, align: CanvasTextAlign = 'center') => {
+    g.font = font.replace('$', `${size * 640}px`); g.textAlign = align; g.textBaseline = 'middle';
+    g.letterSpacing = `${spacing}px`; g.fillStyle = fill; g.fillText(text, X(x), Y(y));
+  };
+  const plain = '800 $ "Helvetica Neue",Arial,sans-serif', slant = 'italic 800 $ "Helvetica Neue",Arial,sans-serif', heavy = '900 $ "Arial Black","Helvetica Neue",sans-serif';
+  if (id === 'r34' || id === 'r32') {
+    const y = id === 'r34' ? .8 : .8;
+    // Chrome letters: a dark seat, a bright rim, then the face.
+    const chrome = (text: string, at: number, size: number, face: string, wide: number) => {
+      g.save();
+      g.translate(X(-.265), Y(at)); g.scale(wide, 1);
+      g.font = heavy.replace('$', `${size * 640}px`); g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '0px'; g.lineJoin = 'miter';
+      for (const [ink, line] of [['#05070c', 9], ['#f3f6fb', 5]] as const) { g.strokeStyle = ink; g.lineWidth = line; g.strokeText(text, 0, 0); }
+      g.fillStyle = face; g.fillText(text, 0, 0);
+      g.restore();
+    };
+    chrome('GT', y + .038, .046, '#d5dbe6', 1.18);
+    chrome('R', y - .020, .066, '#e5141f', 1.5);
+    say(id === 'r34' ? 'NISSAN' : 'SKYLINE', .60, .664, .046, id === 'r34' ? '#14171d' : '#f4f7fb', plain, 1);
+    if (id === 'r34') {
+      // Pressed into the panel: lit on the lower lip, dark above.
+      say('SKYLINE', 0, .713, .058, 'rgba(250,252,255,.5)', heavy, 17);
+      say('SKYLINE', 0, .716, .058, 'rgba(52,56,64,.72)', heavy, 17);
+      say('V-spec', -.54, .60, .046, '#14171d', slant, 0);
+      say('II', -.655, .60, .050, '#ff2430', slant, -1);
+    }
+  } else if (id === 'evo') {
+    say('EVOLUTION', -.08, .80, .064, '#14161b', slant, 2);
+  } else if (id === 'supra') {
+    say('SUPRA', -.13, .87, .046, '#c9ced6', slant, 3);
+  } else if (id === 'rx7') {
+    say('RX-7', -.34, .79, .052, '#dfe4ec', slant, 1);
+  } else {
+    say('Silvia', -.05, .80, .058, '#e6e9ef', slant, 0);
+  }
+  t = texture(c); cache.set(key, t);
+  return t;
+}
+
+/** Tread blocks and raised sidewall lettering, matched to the lathe UVs in import_cars.py. */
+export function tyreTextures() {
+  const W = 2048, H = 512;
+  const [c, g] = canvas(W, H);
+  const [b, h] = canvas(W, H);
+  g.fillStyle = '#15161a'; g.fillRect(0, 0, W, H);
+  h.fillStyle = '#808080'; h.fillRect(0, 0, W, H);
+  // Tread occupies the middle band.
+  const top = H * .29, bottom = H * .71;
+  g.fillStyle = '#1b1c20'; g.fillRect(0, top, W, bottom - top);
+  h.strokeStyle = '#101010'; h.lineWidth = 9;
+  for (const v of [.38, .46, .54, .62]) { h.beginPath(); h.moveTo(0, H * v); h.lineTo(W, H * v); h.stroke(); }
+  h.lineWidth = 6;
+  for (let x = -60; x < W + 60; x += 32) {
+    h.beginPath(); h.moveTo(x, top); h.lineTo(x + 26, H * .38); h.moveTo(x + 14, H * .47); h.lineTo(x - 6, H * .53);
+    h.moveTo(x + 26, H * .62); h.lineTo(x, bottom); h.stroke();
+  }
+  // Outer wall runs from the shoulder at .72 to the bead at 1, so the canvas is upside down there.
+  for (const [ctx, ink] of [[g, '#8f9297'], [h, '#f0f0f0']] as const) {
+    ctx.save();
+    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < 2; i++) {
+      ctx.save(); ctx.translate(W * (.25 + .5 * i), H * .125); ctx.scale(-1, -1);
+      ctx.font = '900 italic 66px "Arial Black","Helvetica Neue",sans-serif'; ctx.fillText('MIDNIGHT  R', 0, 0);
+      ctx.restore();
+      ctx.save(); ctx.translate(W * (i ? .99 : .5), H * .125); ctx.scale(-1, -1);
+      ctx.font = '700 26px "Helvetica Neue",sans-serif'; ctx.fillText('265/35 ZR18', 0, 0); ctx.restore();
+    }
+    ctx.restore();
+  }
+  h.strokeStyle = '#a8a8a8'; h.lineWidth = 3;
+  for (const y of [.03, .24, .76, .97]) { h.beginPath(); h.moveTo(0, H * y); h.lineTo(W, H * y); h.stroke(); }
+  const map = texture(c), bump = texture(b, false);
+  for (const t of [map, bump]) t.wrapS = THREE.RepeatWrapping;
+  return { map, bump };
+}

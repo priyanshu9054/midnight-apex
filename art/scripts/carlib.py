@@ -474,12 +474,8 @@ def boolean(obj, cutter, operation='DIFFERENCE', apply_now=True):
 
 
 def shade_smooth(obj, angle_deg=38.0):
-    select_only(obj)
-    bpy.ops.object.shade_smooth()
-    try:
-        bpy.ops.object.shade_auto_smooth(angle=math.radians(angle_deg))
-    except Exception:
-        pass
+    obj.data.shade_smooth()
+    obj.data.set_sharp_from_angle(angle=math.radians(angle_deg))
 
 
 def join(objects, name):

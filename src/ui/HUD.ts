@@ -1,5 +1,34 @@
 import { live } from '../config/tuning';
 import { clamp01 } from '../util/math';
+import { READY, type RaceEvent } from '../core/Race';
+import type { CarSpec } from '../car/specs';
+import './hud.css';
+
+export interface RaceView {
+  mode: 'circuit' | 'sprint' | 'roam';
+  countdown: number;
+  elapsed: number;
+  lap: number;
+  laps: number;
+  checkpoint: string;
+  finished: boolean;
+  manual: boolean;
+  route: { x: number; z: number }[];
+  /** The bend coming up, for maps with a co-driver. Side 1 is left. */
+  bend?: { distance: number; side: number; radius: number; length: number };
+  /** Metres to the finish. */
+  remaining: number;
+  racers: {
+    name: string;
+    x: number;
+    z: number;
+    yaw: number;
+    player: boolean;
+    gap: number;
+    times: number[];
+    finish: number | null;
+  }[];
+}
 
 export interface HudState {
   speedKmh: number;
@@ -7,10 +36,14 @@ export interface HudState {
   gear: number;
   nitro: number;
   nitroActive: boolean;
-  driftScore: number;
-  driftCombo: number;
-  drifting: boolean;
+  /** Chain under way: points, multiplier, which way it goes (1 left, -1 right) and how far round the nose is, in radians. */
+  drift: { score: number; combo: number; side: number; angle: number; ends: number; end: 'banked' | 'lost'; won: number };
   timeSeconds: number;
+  race?: RaceView;
+  /** Which map this is, and what it is like out there. */
+  place: { title: string; local: string; sky: string; surface?: string; other: string };
+  /** What the race announced since the last update. */
+  events: readonly RaceEvent[];
 }
 
 export interface HudDebug {
@@ -22,206 +55,451 @@ export interface HudDebug {
   carSource: string;
 }
 
-const CSS = `
-#hud { position:fixed; inset:0; pointer-events:none; z-index:10;
-  font-family:'Rajdhani',system-ui,sans-serif; user-select:none; }
-#hud .skew { transform:skewX(-12deg); }
+function formatTime(seconds: number) {
+  const ms = Math.max(0, Math.floor(seconds * 1000));
+  const minutes = String(Math.floor(ms / 60000)).padStart(2, '0');
+  const rest = String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+  return `${minutes}:${rest}.${String(ms % 1000).padStart(3, '0')}`;
+}
 
-#hud .tach-wrap { position:absolute; right:34px; bottom:26px; width:300px; height:176px; }
-#hud .tach-wrap svg { position:absolute; left:4px; top:0; width:292px; height:168px; overflow:visible; }
-#hud .speed { position:absolute; left:0; right:0; bottom:6px; text-align:center; line-height:0.84; }
-#hud .speed .val { font-size:72px; font-weight:700; font-style:italic; letter-spacing:-2px;
-  color:#f2fbff; text-shadow:0 0 20px rgba(47,243,255,.5), 0 2px 0 rgba(0,0,0,.7); }
-#hud .speed .unit { font-size:12px; font-weight:600; letter-spacing:.44em; color:#6f88ad;
-  margin-top:3px; }
-#hud .gear { position:absolute; left:-70px; bottom:16px; width:58px; height:58px;
-  display:flex; align-items:center; justify-content:center;
-  background:linear-gradient(145deg,rgba(18,26,48,.9),rgba(8,10,20,.9));
-  border:1px solid rgba(47,243,255,.3); box-shadow:0 0 16px rgba(47,243,255,.14) inset; }
-#hud .gear span { font-size:34px; font-weight:700; font-style:italic; color:#2ff3ff;
-  transform:skewX(12deg); text-shadow:0 0 12px rgba(47,243,255,.7); }
+function formatGap(seconds: number) {
+  return `${seconds < 0 ? '−' : '+'}${Math.abs(seconds).toFixed(2)}s`;
+}
 
-#hud .nitro { position:absolute; left:28px; bottom:30px; width:280px; }
-#hud .nitro .label { font-size:12px; font-weight:700; letter-spacing:.34em; color:#6f88ad;
-  margin-bottom:6px; }
-#hud .nitro .track { height:17px; background:rgba(8,12,24,.86);
-  border:1px solid rgba(120,150,190,.3); position:relative; overflow:hidden; }
-#hud .nitro .fill { position:absolute; inset:0; width:0%; transform-origin:left;
-  background:linear-gradient(90deg,#1a6fff,#2ff3ff 60%,#b6fbff);
-  box-shadow:0 0 16px rgba(47,243,255,.7); transition:none; }
-#hud .nitro.hot .fill { background:linear-gradient(90deg,#ff7a1a,#ffd84d); 
-  box-shadow:0 0 22px rgba(255,160,48,.85); }
-#hud .nitro .ticks { position:absolute; inset:0;
-  background:repeating-linear-gradient(90deg,transparent 0 27px,rgba(0,0,0,.55) 27px 29px); }
+interface Dial { max: number; shift: number }
 
-#hud .drift { position:absolute; left:50%; top:22%; transform:translateX(-50%) skewX(-12deg);
-  text-align:center; opacity:0; transition:opacity .18s ease; }
-#hud .drift.on { opacity:1; }
-#hud .drift .score { font-size:46px; font-weight:700; font-style:italic; color:#ffd84d;
-  text-shadow:0 0 24px rgba(255,160,48,.8); line-height:1; }
-#hud .drift .combo { font-size:16px; font-weight:700; letter-spacing:.3em; color:#ff2fa0;
-  text-shadow:0 0 14px rgba(255,47,160,.7); }
+const dialStart = 151;
+const dialSweep = 238;
+/** `share` is how far round the dial, 0 to 1. */
+const dialAngle = (share: number) => dialStart + dialSweep * clamp01(share);
 
-#hud .topleft { position:absolute; left:28px; top:22px; }
-#hud .timer { font-size:30px; font-weight:700; font-style:italic; color:#e8f4ff;
-  letter-spacing:1px; text-shadow:0 0 14px rgba(47,243,255,.35); }
-#hud .timer small { font-size:13px; letter-spacing:.34em; color:#6f88ad; display:block;
-  font-style:normal; margin-bottom:2px; }
+function dialPoint(share: number, radius: number) {
+  const angle = dialAngle(share) * Math.PI / 180;
+  return { x: 140 + radius * Math.cos(angle), y: 140 + radius * Math.sin(angle) };
+}
 
-#hud .debug { position:absolute; right:26px; top:22px; text-align:right; font-size:12px;
-  line-height:1.65; letter-spacing:.08em; color:#7f98bb;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
-#hud .debug b { color:#2ff3ff; font-weight:600; }
-#hud .hint { position:absolute; left:50%; bottom:18px; transform:translateX(-50%);
-  font-size:12px; letter-spacing:.22em; color:#56698a; text-transform:uppercase; }
+function arc(start: number, end: number, radius: number) {
+  const a = dialPoint(start, radius);
+  const b = dialPoint(end, radius);
+  const large = dialAngle(end) - dialAngle(start) > 180 ? 1 : 0;
+  return `M${a.x},${a.y} A${radius},${radius} 0 ${large} 1 ${b.x},${b.y}`;
+}
 
-#hud .paused { position:fixed; inset:0; background:rgba(4,6,13,.78); display:none;
-  align-items:center; justify-content:center; flex-direction:column; gap:10px; pointer-events:auto; }
-#hud .paused.on { display:flex; }
-#hud .paused h2 { font-size:58px; font-style:italic; font-weight:700; letter-spacing:.1em;
-  color:#2ff3ff; text-shadow:0 0 30px rgba(47,243,255,.6); }
-#hud .paused p { color:#7f98bb; letter-spacing:.24em; font-size:13px; text-transform:uppercase; }
-`;
+/** The dial of one engine: numbered past its limiter, red from where it wants the next gear. */
+function tachometer({ max, shift }: Dial) {
+  const marks = [];
+  for (let rpm = 0; rpm <= max; rpm += 200) {
+    const major = rpm % 1000 === 0;
+    const color = rpm >= shift ? '#ff3348' : '#e5f0ff';
+    const a = dialPoint(rpm / max, 124);
+    const b = dialPoint(rpm / max, major ? 111 : 118);
+    marks.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"
+      stroke="${color}" stroke-width="${major ? 2.8 : 1}" opacity="${major ? 1 : .7}"/>`);
+    if (major) {
+      const pos = dialPoint(rpm / max, 99);
+      marks.push(`<text x="${pos.x}" y="${pos.y + 6}" fill="${color}">${rpm / 1000}</text>`);
+    }
+  }
+  return `<svg viewBox="0 0 280 226" aria-label="Engine RPM">
+    <defs>
+      <radialGradient id="hud-face">
+        <stop stop-color="#060a15" stop-opacity=".92"/>
+        <stop offset=".7" stop-color="#050812" stop-opacity=".74"/>
+        <stop offset="1" stop-color="#050811" stop-opacity=".94"/>
+      </radialGradient>
+    </defs>
+    <path d="${arc(0, 1, 138)} L231,221 H49 Z" fill="url(#hud-face)" stroke="#c2d7ee99" stroke-width="1.5"/>
+    <path d="${arc(0, 1, 130)}" stroke="#7d91a6" fill="none" stroke-width="5"/>
+    <path id="hud-rev" d="${arc(0, 1, 130)}" stroke="#f5fbff" fill="none" pathLength="100" stroke-width="5"/>
+    <path d="${arc(shift / max, 1, 130)}" stroke="#ff173b" fill="none" stroke-width="7"/>
+    <g text-anchor="middle" font-size="17" font-weight="700" font-style="italic">${marks.join('')}</g>
+    <text x="140" y="84" font-size="11" text-anchor="middle" font-weight="700" fill="#d5e0ed">RPM × 1000</text>
+    <path id="hud-needle" d="M127,136 L263,139 L263,141 L127,144 Z" fill="#ff292a"/>
+    <circle cx="140" cy="140" r="10" fill="#0d121f" stroke="#647487" stroke-width="2"/>
+  </svg>`;
+}
+
+function drawRoute(ctx: CanvasRenderingContext2D, race: RaceView, speed: number) {
+  const player = race.racers.find(r => r.player);
+  if (!player || !race.route.length) return;
+  const sin = Math.sin(player.yaw);
+  const cos = Math.cos(player.yaw);
+  // World +X is screen left when the car faces +Z. Rotate the chart, keeping the arrow upright.
+  ctx.clearRect(0, 0, 420, 420);
+  ctx.save();
+  ctx.scale(2, 2);
+  ctx.translate(105, 124);
+  ctx.save();
+  // Show the grid up close at launch and more of the next bend as speed builds.
+  const scale = 1.85 - 1.35 * clamp01(speed / 135);
+  ctx.transform(-cos * scale, -sin * scale, sin * scale, -cos * scale, 0, 0);
+  ctx.translate(-player.x, -player.z);
+  ctx.beginPath();
+  for (const p of race.route) ctx.lineTo(p.x, p.z);
+  if (race.mode !== 'sprint') ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#060914';
+  ctx.lineWidth = 11 / scale;
+  ctx.stroke();
+  ctx.strokeStyle = '#e3ebf3';
+  ctx.lineWidth = 5.5 / scale;
+  ctx.stroke();
+
+  const finish = race.mode !== 'sprint' ? race.route[0] : race.route[race.route.length - 1];
+  ctx.beginPath();
+  ctx.arc(finish.x, finish.z, 6.6 / scale, 0, Math.PI * 2);
+  ctx.strokeStyle = '#ffcd2e';
+  ctx.lineWidth = 3 / scale;
+  ctx.stroke();
+  for (const car of race.racers) {
+    if (car.player || race.mode === 'roam') continue;
+    ctx.beginPath();
+    ctx.arc(car.x, car.z, 3.8 / scale, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff4f43';
+    ctx.strokeStyle = '#18090c';
+    ctx.lineWidth = 1.5 / scale;
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#22d8ff';
+  ctx.strokeStyle = '#001626';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0,-14);
+  ctx.lineTo(10,10);
+  ctx.lineTo(0,6);
+  ctx.lineTo(-10,10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = 'italic bold 13px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff';
+  ctx.fillText('N', 91 * sin, -15 - 91 * cos);
+  ctx.restore();
+}
+
+const controls = `
+  <span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Drift</span>
+  <span><kbd>Shift</kbd> Nitro</span><span><kbd>C</kbd> Camera</span>
+  <span><kbd>R</kbd> Reset</span><span><kbd>F</kbd> Sound</span>
+  <span><kbd>N</kbd> Next song</span><span><kbd>J</kbd> Music</span><span><kbd>[</kbd><kbd>]</kbd> Music volume</span>
+  <span><kbd>&minus;</kbd><kbd>=</kbd> Car volume</span>`;
+
+/** An arc above the car, straight ahead at the top, with the best drift angles marked on both sides. */
+function slipGauge(): string {
+  const { sweetFrom, sweetTo, maxAngle } = live.drift, r = 150;
+  const arc = (from: number, to: number) => `M${(r * Math.sin(from)).toFixed(1)} ${(-r * Math.cos(from)).toFixed(1)}A${r} ${r} 0 0 1 ${(r * Math.sin(to)).toFixed(1)} ${(-r * Math.cos(to)).toFixed(1)}`;
+  const both = (kind: string, from: number, to: number) => `<path class="${kind} r" d="${arc(from, to)}"/><path class="${kind} l" d="${arc(-to, -from)}"/>`;
+  return `<svg viewBox="-150 -164 300 100"><path class="shade" d="${arc(-maxAngle - .03, maxAngle + .03)}"/><path class="rim" d="${arc(-maxAngle, maxAngle)}"/>${both('best', sweetFrom, sweetTo)}${both('end', (sweetTo + maxAngle) / 2, maxAngle)}<path id="hud-slip-needle" d="M0-128L9-106H-9Z"/></svg>`;
+}
 
 export class HUD {
-  private readonly root: HTMLDivElement;
-  private readonly speedEl: HTMLElement;
-  private readonly gearEl: HTMLElement;
-  private readonly nitroEl: HTMLElement;
-  private readonly nitroFill: HTMLElement;
-  private readonly driftEl: HTMLElement;
-  private readonly driftScoreEl: HTMLElement;
-  private readonly driftComboEl: HTMLElement;
-  private readonly timerEl: HTMLElement;
-  private readonly debugEl: HTMLElement;
-  private readonly pausedEl: HTMLElement;
-  private readonly needle: SVGPathElement;
-  private readonly revArc: SVGCircleElement;
+  private readonly root = document.createElement('div');
+  private readonly debug = new URLSearchParams(location.search).get('debug') === '1';
+  private readonly rows: HTMLLIElement[] = [];
+  private readonly map: CanvasRenderingContext2D;
+  private readonly elements = new Map<string, Element>();
+  private resultsKey = '';
+  private top = 0;
+  private ends = 0;
+  private drifted = 0;
+  private banked = '';
+  private bankedUntil = 0;
+  private split = '';
+  private splitUntil = 0;
+  private finishedAt = 0;
 
-  private lastSpeed = -1;
-  private lastGear = -99;
-  private lastTime = '';
+  private readonly dial: Dial;
 
-  constructor(parent: HTMLElement = document.body) {
-    const style = document.createElement('style');
-    style.textContent = CSS;
-    document.head.appendChild(style);
-
-    this.root = document.createElement('div');
+  constructor({ limiter, shiftUp }: Pick<CarSpec, 'limiter' | 'shiftUp'>, parent: HTMLElement = document.body) {
+    this.dial = { max: Math.ceil((limiter + 100) / 1000) * 1000, shift: shiftUp };
     this.root.id = 'hud';
     this.root.innerHTML = `
-      <div class="topleft skew">
-        <div class="timer"><small>Session</small><span id="hud-timer">0:00.00</span></div>
+      <div class="race-only rankings">
+        <div class="place"><b id="hud-position"></b> / <span id="hud-field"></span></div>
+        <ol id="hud-order"></ol>
       </div>
-      <div class="debug" id="hud-debug"></div>
-
-      <div class="nitro skew" id="hud-nitro">
-        <div class="label">Nitrous</div>
-        <div class="track"><div class="fill" id="hud-nitro-fill"></div><div class="ticks"></div></div>
+      <div class="timing">
+        <div class="event"><span id="hud-mode"></span> <b id="hud-lap"></b></div>
+        <div class="clock">Time <b id="hud-timer"></b></div>
+        <div id="hud-outside"></div>
+        <div id="hud-debug"></div>
       </div>
-
-      <div class="drift" id="hud-drift">
-        <div class="score" id="hud-drift-score">0</div>
-        <div class="combo" id="hud-drift-combo">x1.0</div>
-      </div>
-
-      <div class="tach-wrap">
-        <svg viewBox="0 0 292 168">
-          <defs>
-            <linearGradient id="revgrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stop-color="#2ff3ff"/>
-              <stop offset="72%" stop-color="#2ff3ff"/>
-              <stop offset="86%" stop-color="#ffd84d"/>
-              <stop offset="100%" stop-color="#ff2f52"/>
-            </linearGradient>
-          </defs>
-          <circle cx="146" cy="146" r="112" fill="none" stroke="rgba(10,16,30,.85)" stroke-width="15"
-                  stroke-dasharray="351.9 703.7" transform="rotate(180 146 146)"/>
-          <circle id="hud-rev" cx="146" cy="146" r="112" fill="none" stroke="url(#revgrad)"
-                  stroke-width="7" stroke-linecap="butt"
-                  stroke-dasharray="0 703.7" transform="rotate(180 146 146)"/>
-          <path id="hud-needle" d="M146 146 L34 146" stroke="#ff2fa0" stroke-width="2"
-                stroke-linecap="round" opacity=".55"/>
-        </svg>
-        <div class="gear skew"><span id="hud-gear">N</span></div>
-        <div class="speed">
-          <div class="val" id="hud-speed">0</div>
-          <div class="unit">KM / H</div>
+      <canvas class="race-only" id="hud-map" width="420" height="420" aria-label="Route and opponents"></canvas>
+      <div id="hud-instruments">
+        <div class="tach">
+          ${tachometer(this.dial)}
+          <div class="speed"><b id="hud-speed"></b> km/h</div>
+        </div>
+        <div class="gear"><b id="hud-gear"></b></div>
+        <div id="hud-shift"></div>
+        <div id="hud-nitro">
+          NOS <div class="tank"><div id="hud-charge"></div></div>
         </div>
       </div>
-
-      <div class="hint">W A S D &nbsp;&middot;&nbsp; SPACE handbrake &nbsp;&middot;&nbsp; SHIFT nitro &nbsp;&middot;&nbsp; C camera &nbsp;&middot;&nbsp; R reset &nbsp;&middot;&nbsp; \` tuning</div>
-
-      <div class="paused" id="hud-paused"><h2>PAUSED</h2><p>Press Esc to resume</p></div>
-    `;
+      <div id="hud-call" hidden><i id="hud-call-way"></i><span id="hud-call-text"></span><b id="hud-call-far"></b></div>
+      <div id="hud-message" role="status"></div>
+      <div id="hud-split"></div>
+      <div id="hud-note" role="status"></div>
+      <div id="hud-card">
+        <small id="hud-card-kind"></small>
+        <h1><span id="hud-title"></span> <i id="hud-local"></i></h1>
+        <p id="hud-card-line"></p>
+        <span><kbd>W</kbd> Skip</span>
+      </div>
+      <div id="hud-drift"></div>
+      <div id="hud-slip" aria-hidden="true">${slipGauge()}<span id="hud-cue"></span></div>
+      <div id="hud-start"><span><kbd>W</kbd> Start race</span><span><kbd>B</kbd> <span id="hud-switch"></span></span><span><kbd>G</kbd> <span id="hud-other"></span></span><span><kbd>V</kbd> Garage</span><span><kbd>H</kbd> Tracks</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>Esc</kbd> Controls</span></div>
+      <div id="hud-track-help">${controls}</div>
+      <div id="hud-results" class="veil" hidden>
+        <div class="sheet">
+          <h2 id="hud-result-place"></h2>
+          <table><thead id="hud-head"></thead><tbody id="hud-results-body"></tbody></table>
+          <div class="facts" id="hud-facts"></div>
+          <div class="keys"><span><kbd>R</kbd> Restart</span><span><kbd>B</kbd> Switch event</span></div>
+        </div>
+      </div>
+      <div id="hud-paused" class="veil" hidden>
+        <div class="sheet">
+          <h2>Paused</h2>
+          <div class="keys">${controls}
+            <span><kbd>M</kbd> Transmission</span><span><kbd>Q / E</kbd> Shift down / up</span>
+            <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
+            <p class="how">To drift: steer, tap <kbd>Space</kbd> and stay on the gas. Steer in for more angle, steer out for less, and keep the arrow in the green.</p>
+            <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, CC BY 4.0</p>
+        </div>
+          <div><kbd>Esc</kbd> Resume</div>
+        </div>
+      </div>`;
     parent.appendChild(this.root);
+    for (const node of this.root.querySelectorAll('[id]')) this.elements.set(node.id.slice(4), node);
+    this.map = this.get<HTMLCanvasElement>('map').getContext('2d')!;
+    this.get('debug').hidden = !this.debug;
+  }
 
-    const byId = <T extends HTMLElement | SVGElement>(id: string) => this.root.querySelector(`#${id}`) as T;
-    this.speedEl = byId('hud-speed');
-    this.gearEl = byId('hud-gear');
-    this.nitroEl = byId('hud-nitro');
-    this.nitroFill = byId('hud-nitro-fill');
-    this.driftEl = byId('hud-drift');
-    this.driftScoreEl = byId('hud-drift-score');
-    this.driftComboEl = byId('hud-drift-combo');
-    this.timerEl = byId('hud-timer');
-    this.debugEl = byId('hud-debug');
-    this.pausedEl = byId('hud-paused');
-    this.needle = byId<SVGPathElement>('hud-needle');
-    this.revArc = byId<SVGCircleElement>('hud-rev');
+  private get<T extends Element = HTMLElement>(key: string): T {
+    return this.elements.get(key) as T;
+  }
+
+  private write(key: string, value: string) {
+    const el = this.get(key);
+    if (el.textContent !== value) el.textContent = value;
   }
 
   update(s: HudState): void {
+    const race = s.race;
     const speed = Math.round(Math.abs(s.speedKmh));
-    if (speed !== this.lastSpeed) {
-      this.speedEl.textContent = String(speed);
-      this.lastSpeed = speed;
+    this.write('speed', String(speed));
+    this.write('gear', s.gear === 0 ? 'R' : s.gear === 1 && speed < 2 && !race?.manual ? 'N' : String(s.gear));
+    this.write('shift', race?.manual ? 'MT' : 'AT');
+    this.get<SVGPathElement>('rev').setAttribute('stroke-dasharray', `${clamp01(s.rpm / this.dial.max) * 100} 100`);
+    this.get<SVGPathElement>('needle').setAttribute('transform', `rotate(${dialAngle(s.rpm / this.dial.max)} 140 140)`);
+    this.get('charge').style.transform = `scaleX(${clamp01(s.nitro / live.nitro.capacity)})`;
+    this.get('nitro').classList.toggle('hot', s.nitroActive);
+
+    this.root.classList.toggle('shift-now', s.rpm > this.dial.shift - 250 && speed > 3);
+    this.root.classList.toggle('intro', !!race && race.countdown > 3 && race.countdown < READY);
+    this.top = Math.max(this.top, speed);
+    this.showDrift(s);
+    this.write('timer', formatTime(race?.elapsed ?? s.timeSeconds));
+    this.root.classList.toggle('racing', !!race);
+    // Let the car cross the line and the camera swing round before the table comes up.
+    if (!race?.finished) this.finishedAt = s.timeSeconds;
+    const results = !!race?.finished && s.timeSeconds - this.finishedAt > 2.8;
+    this.root.classList.toggle('finished', results);
+    this.get('results').hidden = !results;
+    this.get('start').hidden = !race || race.countdown < READY;
+    const stage = race?.mode === 'circuit' && race.laps === 1;
+    this.write('mode', !race ? 'Session' : race.mode === 'roam' ? 'Free drive' : race.mode === 'sprint' ? 'Sprint' : stage ? 'To go' : 'Lap');
+    this.write('lap', race?.mode !== 'circuit' ? '' : stage ? `${(race.remaining / 1000).toFixed(1)} km` : `${race.lap} / ${race.laps}`);
+    this.write('outside', s.place.surface ? `${s.place.sky}  ·  ${s.place.surface}` : '');
+    this.root.classList.toggle('open', !!s.place.surface);
+    this.root.classList.toggle('roaming', race?.mode === 'roam');
+    if (!race) {
+      this.write('message', '');
+      return;
     }
 
-    if (s.gear !== this.lastGear) {
-      this.gearEl.textContent = s.gear === 0 ? 'R' : s.gear === 1 && speed < 2 ? 'N' : String(s.gear);
-      this.lastGear = s.gear;
+    if (race.countdown >= READY) {
+      this.top = this.drifted = 0;
+      this.bankedUntil = 0;
+      this.root.querySelector('.place')!.classList.remove('up', 'down');
     }
-
-    // Rev arc spans a 180-degree sweep: circumference * 0.5 = 351.9.
-    const revT = clamp01((s.rpm - live.gearbox.idleRpm) / (live.gearbox.maxRpm - live.gearbox.idleRpm));
-    this.revArc.setAttribute('stroke-dasharray', `${(revT * 351.9).toFixed(1)} 703.7`);
-    const ang = Math.PI - revT * Math.PI;
-    this.needle.setAttribute('d', `M146 146 L${(146 - Math.cos(ang) * 112).toFixed(1)} ${(146 - Math.sin(ang) * 112).toFixed(1)}`);
-
-    this.nitroFill.style.width = `${(clamp01(s.nitro / live.nitro.capacity) * 100).toFixed(1)}%`;
-    this.nitroEl.classList.toggle('hot', s.nitroActive);
-
-    if (s.drifting) {
-      this.driftEl.classList.add('on');
-      this.driftScoreEl.textContent = String(Math.round(s.driftScore));
-      this.driftComboEl.textContent = `x${s.driftCombo.toFixed(1)}`;
-    } else {
-      this.driftEl.classList.remove('on');
+    this.write('title', s.place.title);
+    this.write('local', s.place.local);
+    this.write('other', s.place.other);
+    this.write('card-kind', stage ? 'Stage' : race.mode === 'circuit' ? 'Circuit' : 'Sprint');
+    this.write('card-line', `${stage ? `${(race.remaining / 1000).toFixed(1)} km` : race.mode === 'circuit' ? `${race.laps} laps` : 'One way'}  ·  ${race.racers.length} drivers  ·  ${s.place.sky}`);
+    this.callOut(race);
+    this.announce(s, race);
+    this.write('switch', race.mode !== 'circuit' ? 'Circuit' : s.place.surface ? 'Free drive' : 'Sprint');
+    const position = race.racers.findIndex(driver => driver.player) + 1;
+    if (results) {
+      this.showResults(race, position);
+      return;
     }
+    this.write('position', String(position));
+    this.write('field', String(race.racers.length));
+    const count = race.countdown;
+    const signal = count > 3 ? '' : count > 0 ? String(Math.ceil(count)) : count > -.8 ? 'Go!' : '';
+    this.get('message').classList.toggle('signal', !!signal);
+    this.write('message', signal || race.checkpoint);
+    this.updateStandings(race);
+    drawRoute(this.map, race, speed);
+  }
 
-    const t = formatTime(s.timeSeconds);
-    if (t !== this.lastTime) {
-      this.timerEl.textContent = t;
-      this.lastTime = t;
+  /** A line above the map: the song that just started, or a setting that changed. */
+  note(text: string) {
+    const line = this.get('note');
+    line.textContent = text;
+    line.classList.remove('show');
+    void (line as HTMLElement).offsetWidth;
+    line.classList.add('show');
+  }
+
+  /** The co-driver: which way the next bend goes, how tight it is and how far off. */
+  private callOut(race: RaceView) {
+    const bend = race.bend, chip = this.get('call');
+    chip.hidden = !bend || race.countdown > 0 || race.finished;
+    if (!bend) return;
+    const left = bend.side > 0, turn = bend.length / bend.radius;
+    const grade = turn > 2.1 && bend.radius < 95 ? 3 : bend.radius < 78 ? 2 : bend.radius < 108 ? 1 : 0;
+    const word = [`Easy ${left ? 'left' : 'right'}`, left ? 'Left' : 'Right', `Sharp ${left ? 'left' : 'right'}`, `Hairpin ${left ? 'left' : 'right'}`][grade];
+    this.write('call-way', (left ? '‹' : '›').repeat(Math.max(1, grade)));
+    this.write('call-text', word);
+    this.write('call-far', bend.distance < 15 ? 'Now' : `${Math.round(bend.distance / 10) * 10} m`);
+    chip.classList.toggle('right', !left);
+    chip.classList.toggle('tight', grade > 1);
+  }
+
+  /** Splits, and an arrow when the running order changes. */
+  private announce(s: HudState, race: RaceView) {
+    for (const event of s.events) {
+      if (event === 'overtake' || event === 'overtaken') {
+        const place = this.root.querySelector<HTMLElement>('.place')!;
+        place.classList.remove('up', 'down');
+        void place.offsetWidth;
+        place.classList.add(event === 'overtake' ? 'up' : 'down');
+      } else if (event === 'checkpoint' || event === 'lap') {
+        const mine = race.racers.find(r => r.player)!.times, lap = mine[mine.length - 1];
+        const best = event === 'lap' && mine.length > 1 && lap <= Math.min(...mine);
+        this.split = event === 'lap' ? `${formatTime(lap)}${best ? '  Best' : ''}` : formatTime(race.elapsed);
+        this.splitUntil = race.elapsed + (event === 'lap' ? 2.6 : 1.35);
+        this.get('split').classList.toggle('best', best);
+      }
     }
+    this.write('split', race.elapsed > 0 && race.elapsed < this.splitUntil ? this.split : '');
+    if (race.countdown > 0) this.splitUntil = 0;
+  }
+
+  private updateStandings(race: RaceView) {
+    if (this.rows.length !== race.racers.length) {
+      this.rows.length = 0;
+      for (let i = 0; i < race.racers.length; i++) {
+        const row = document.createElement('li');
+        row.innerHTML = `<b>${i+1}</b><span></span><small></small>`;
+        this.rows.push(row);
+      }
+      this.get('order').replaceChildren(...this.rows);
+    }
+    race.racers.forEach((driver, i) => {
+      const row = this.rows[i];
+      row.classList.toggle('player', driver.player);
+      const name = row.children[1];
+      if (name.textContent !== driver.name) name.textContent = driver.name;
+      const label = driver.player ? '' : driver.finish !== null ? 'FIN' : formatGap(driver.gap);
+      if (row.children[2].textContent !== label) row.children[2].textContent = label;
+    });
+  }
+
+  private showResults(race: RaceView, position: number) {
+    const key = JSON.stringify([race.mode, race.racers.map(r => [r.name, r.finish, r.times])]);
+    if (key === this.resultsKey) {
+      // Rivals still on the road keep moving. Update the gap column between arrivals.
+      const rows = this.get<HTMLTableSectionElement>('results-body').rows;
+      race.racers.forEach((driver, i) => {
+        if (driver.finish !== null) return;
+        const value = formatGap(driver.gap);
+        const cell = rows[i].cells[rows[i].cells.length - 1];
+        if (cell.textContent !== value) cell.textContent = value;
+      });
+      return;
+    }
+    this.resultsKey = key;
+    this.write('result-place', position === 1 ? 'Victory' : `Finished  ${position} / ${race.racers.length}`);
+    const header = ['Pos', 'Driver'];
+    const laps = race.mode === 'circuit' && race.laps > 1;
+    if (laps) {
+      for (let lap = 1; lap <= race.laps; lap++) header.push(`Lap ${lap}`);
+    }
+    header.push('Time');
+    const head = document.createElement('tr');
+    for (const label of header) {
+      const th = document.createElement('th');
+      th.textContent = label;
+      head.append(th);
+    }
+    this.get('head').replaceChildren(head);
+    const best = Math.min(...race.racers.flatMap(r => r.times));
+    const mine = race.racers.find(r => r.player)!.times;
+    this.write('facts', [`Top speed ${this.top} km/h`, laps ? `Best lap ${formatTime(Math.min(...mine))}` : '', `Drift ${Math.round(this.drifted)}`].filter(Boolean).join('   ·   '));
+    const rows = race.racers.map((driver, i) => {
+      const row = document.createElement('tr');
+      row.classList.toggle('player', driver.player);
+      const cells = [String(i + 1), driver.name];
+      if (laps) {
+        for (let lap = 0; lap < race.laps; lap++) {
+          cells.push(driver.times[lap] == null ? '—' : formatTime(driver.times[lap]));
+        }
+      }
+      cells.push(driver.finish == null ? formatGap(driver.gap) : formatTime(driver.finish));
+      cells.forEach((cell, c) => {
+        const at = row.insertCell();
+        at.textContent = cell;
+        if (laps && driver.times[c - 2] === best) at.classList.add('best');
+      });
+      return row;
+    });
+    this.get('results-body').replaceChildren(...rows);
+  }
+
+  /** Score above, and an arc that leans the way the nose does. Its bright stretch is where the points are. */
+  private showDrift({ drift: d, timeSeconds }: HudState) {
+    if (d.ends !== this.ends) {
+      this.ends = d.ends;
+      if (d.ends && (d.end === 'lost' || d.won > 120)) {
+        this.banked = d.end === 'lost' ? 'Drift lost' : `Drift  +${Math.round(d.won)}`;
+        this.bankedUntil = timeSeconds + 1.5;
+        if (d.end === 'banked') this.drifted += d.won;
+      }
+    }
+    const scoring = d.combo > 0, line = this.get('drift');
+    this.write('drift', scoring ? `Drift  ${Math.round(d.score)}  ×${d.combo.toFixed(1)}` : timeSeconds < this.bankedUntil ? this.banked : '');
+    line.classList.toggle('banked', !scoring && d.end === 'banked');
+    line.classList.toggle('lost', !scoring && d.end === 'lost');
+
+    const gauge = this.get('slip'), { sweetFrom, sweetTo, maxAngle } = live.drift;
+    gauge.classList.toggle('on', d.side !== 0);
+    if (!d.side) return;
+    const good = d.angle >= sweetFrom && d.angle <= sweetTo, wild = d.angle > (sweetTo + maxAngle) / 2;
+    gauge.classList.toggle('left', d.side > 0);
+    gauge.classList.toggle('good', good);
+    gauge.classList.toggle('wild', wild);
+    this.get<SVGElement>('slip-needle').setAttribute('transform', `rotate(${(-d.side * Math.min(d.angle, maxAngle) * 180 / Math.PI).toFixed(1)})`);
+    // Say which way to steer when the angle is running away or closing up.
+    const left = d.side > 0 === d.angle < sweetFrom;
+    this.write('cue', good ? '' : d.angle > sweetTo || scoring ? left ? '◀ Steer left' : 'Steer right ▶' : '');
   }
 
   setDebug(d: HudDebug): void {
-    this.debugEl.innerHTML =
-      `<b>${d.fps.toFixed(0)}</b> fps &nbsp; <b>${d.physicsHz}</b> Hz phys<br>` +
-      `<b>${d.drawCalls}</b> draw calls<br>` +
-      `<b>${(d.triangles / 1000).toFixed(1)}k</b> tris<br>` +
-      `${d.camera} cam &nbsp;&middot;&nbsp; ${d.carSource} car`;
+    if (!this.debug) return;
+    this.write('debug', `${d.fps.toFixed(0)} fps · ${d.physicsHz} Hz\n${d.drawCalls} draws · ${(d.triangles / 1000).toFixed(1)}k tris\n${d.camera} · ${d.carSource}`);
   }
 
   setPaused(paused: boolean): void {
-    this.pausedEl.classList.toggle('on', paused);
+    this.get('paused').hidden = !paused;
   }
-}
-
-function formatTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec - m * 60;
-  return `${m}:${s.toFixed(2).padStart(5, '0')}`;
 }

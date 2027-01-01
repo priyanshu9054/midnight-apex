@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import type { CarEffectState } from './CarEffects';
+import { PlayerCar } from './PlayerCar';
 import { buildProceduralCar, createCarMaterials, type CarRig } from './ProceduralCar';
 import type { CarSnapshot } from './CarPhysics';
+import type { CarId, CarLook } from './CarModel';
 import { live } from '../config/tuning';
 import { clamp, damp, lerp } from '../util/math';
 
@@ -11,6 +14,8 @@ const GLB_PATH = 'models/car.glb';
 const DRACO_PATH = 'draco/';
 
 export interface CarVisualOptions {
+  model?: CarId;
+  look?: Partial<CarLook>;
   paintColor?: number;
   underglowColor?: number;
   headlights?: boolean;
@@ -19,11 +24,15 @@ export interface CarVisualOptions {
 /**
  * Owns everything you can see of the player's car and drives it from a physics
  * snapshot. Deliberately knows nothing about how the car got there.
+ *
+ * The chosen car is used whenever its model loads. The earlier hand-built car,
+ * and behind that a generated one, only stand in if the file is missing.
  */
 export class CarVisual {
   readonly group = new THREE.Group();
   rig!: CarRig;
   source: 'glb' | 'procedural' = 'procedural';
+  hero?: PlayerCar;
 
   private wheelOrder: THREE.Object3D[] = [];
   private steerTargets: THREE.Object3D[] = [];
@@ -31,17 +40,35 @@ export class CarVisual {
   private headlightR?: THREE.SpotLight;
   private underglowLight?: THREE.PointLight;
   private flames: THREE.Mesh[] = [];
+  private reverse?: THREE.MeshStandardMaterial;
   private brakeMix = 0;
   private glowPulse = 0;
   /** Resting height of the wheel nodes, read from the model that was loaded. */
   private wheelCentreY = 0.34;
 
+  /** The node that sits on the road. */
+  get root(): THREE.Object3D { return this.hero?.model.group ?? this.rig.root; }
+
   async load(options: CarVisualOptions = {}): Promise<this> {
+    try {
+      this.hero = await PlayerCar.create(options.model, options.look);
+      this.source = 'glb';
+      this.group.add(this.hero.model.group);
+      return this;
+    } catch (error) {
+      console.warn('[car] the detailed model did not load, using the earlier car.', error);
+    }
     const materials = createCarMaterials(options.paintColor, options.underglowColor);
     const glb = await tryLoadGlb(materials);
     this.rig = glb ?? buildProceduralCar(materials);
     this.source = glb ? 'glb' : 'procedural';
     this.group.add(this.rig.root);
+    if (glb) {
+      this.addGroundLighting();
+      this.reverse = findMaterial(glb.root,'reverse') as THREE.MeshStandardMaterial;
+      if (this.reverse) this.reverse.emissive.setHex(0xd5e7ff);
+      if (options.paintColor !== undefined) this.setPaintColor(options.paintColor);
+    }
 
     this.wheelOrder = [
       this.rig.wheels.wheel_FL,
@@ -58,10 +85,12 @@ export class CarVisual {
   }
 
   setPaintColor(hex: number): void {
+    if (this.hero) { this.hero.model.paint.color.setHex(hex); return; }
     this.rig.materials.paint.color.setHex(hex);
   }
 
   setUnderglowColor(hex: number): void {
+    if (this.hero) { this.hero.effects.setUnderglow(hex); return; }
     this.rig.materials.underglow.color.setHex(hex);
     this.underglowLight?.color.setHex(hex);
   }
@@ -73,8 +102,9 @@ export class CarVisual {
   apply(
     dt: number,
     s: CarSnapshot,
-    state: { brake: number; nitroBlend: number; rearGripMul: number; reverse: boolean },
+    state: CarEffectState & { rearGripMul: number },
   ): void {
+    if (this.hero) { this.hero.apply(dt, s, state); return; }
     const root = this.rig.root;
     root.position.set(s.x, 0, s.z);
     root.rotation.set(0, s.yaw, 0);
@@ -101,33 +131,62 @@ export class CarVisual {
 
     // Brake lights brighten rather than switch on.
     this.brakeMix = damp(this.brakeMix, state.brake > 0.02 ? 1 : 0, 16, dt);
-    this.rig.materials.taillight.emissiveIntensity = lerp(1.1, 5.5, this.brakeMix);
+    this.rig.materials.taillight.emissiveIntensity = lerp(2.2, 5.5, this.brakeMix);
 
     // Underglow breathes gently and flares with nitro.
     this.glowPulse += dt;
     const glowBase = 0.42 + Math.sin(this.glowPulse * 2.1) * 0.06;
-    this.rig.materials.underglow.opacity = glowBase * 0.75 + state.nitroBlend * 0.35;
-    if (this.underglowLight) this.underglowLight.intensity = 0.9 + state.nitroBlend * 2.4;
+    this.rig.materials.underglow.opacity = glowBase * 0.75 + state.nitro * 0.35;
+    if (this.underglowLight) this.underglowLight.intensity = 0.9 + state.nitro * 2.4;
 
+    if (this.reverse) this.reverse.emissiveIntensity = state.reverse ? 3 : 0;
+    const flame = Math.max(state.nitro, state.backfire*4);
     // Exhaust flames.
     for (const f of this.flames) {
-      const lit = state.nitroBlend > 0.05;
+      const lit = flame > 0.05;
       f.visible = lit;
+      (f.material as THREE.MeshBasicMaterial).color.setHex(state.nitro > .2 ? 0x519fff : 0xff8732);
       if (!lit) continue;
       const flicker = 0.7 + Math.random() * 0.6;
-      f.scale.set(flicker * 0.9, flicker * 0.9, state.nitroBlend * flicker * 1.6);
-      (f.material as THREE.MeshBasicMaterial).opacity = 0.55 * state.nitroBlend * flicker;
+      f.scale.set(flicker * 0.9, flicker * 0.9, flame * flicker * 1.6);
+      (f.material as THREE.MeshBasicMaterial).opacity = 0.55 * flame * flicker;
+    }
+  }
+
+  private addGroundLighting(): void {
+    // Keep the contact patch level as the sprung chassis pitches and rolls.
+    const plane = new THREE.PlaneGeometry(1, 1);
+    plane.rotateX(-Math.PI / 2);
+    const { underglow } = this.rig.materials;
+    const shadow = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      map: underglow.map,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.95,
+    }));
+    shadow.scale.set(3.8, 1, 7.2);
+    shadow.position.y = 0.026;
+    shadow.renderOrder = 2;
+    this.rig.root.add(shadow);
+
+    for (const side of [-1, 1]) {
+      const pool = new THREE.Mesh(plane, underglow);
+      pool.scale.set(1.85, 1, 5.2);
+      pool.position.set(side * 0.82, 0.033, 0);
+      pool.renderOrder = 3;
+      this.rig.root.add(pool);
     }
   }
 
   private addHeadlights(): void {
     const make = (marker: THREE.Object3D) => {
-      const light = new THREE.SpotLight(0xdce9ff, 150, 110, Math.PI * 0.22, 0.75, 1.85);
+      const light = new THREE.SpotLight(0xdce9ff, 32, 72, Math.PI * 0.22, 0.75, 1.85);
       // Sit the emitter just ahead of the bodywork so the car never lights itself.
       light.position.set(marker.position.x, marker.position.y, marker.position.z + 0.35);
       light.castShadow = false;
       const target = new THREE.Object3D();
-      target.position.set(marker.position.x * 0.5, -0.3, marker.position.z + 32);
+      target.position.set(marker.position.x * 0.5, -1.6, marker.position.z + 22);
       this.rig.body.add(target);
       light.target = target;
       this.rig.body.add(light);
@@ -150,7 +209,7 @@ export class CarVisual {
     geo.translate(0, 0, -0.45);
     for (const marker of [this.rig.markers.exhaust_L, this.rig.markers.exhaust_R]) {
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xffa94d,
+        color: 0xff8732,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
@@ -232,6 +291,15 @@ async function tryLoadGlb(materials: ReturnType<typeof createCarMaterials>): Pro
     // for a plain tinted, reflective pane, which reads better and is cheaper.
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       const phys = mat as THREE.MeshPhysicalMaterial;
+      if (phys?.name === 'rubber' && !phys.bumpMap) {
+        const pixels = Uint8Array.from({length: 128*128}, () => 70+Math.random()*110);
+        const tread = new THREE.DataTexture(pixels,128,128,THREE.RedFormat);
+        tread.wrapS = tread.wrapT = THREE.RepeatWrapping;
+        tread.repeat.set(16,16);
+        tread.needsUpdate = true;
+        phys.bumpMap = tread;
+        phys.bumpScale = .00064;
+      }
       if (phys?.name === 'glass') {
         phys.transmission = 0;
         phys.transparent = true;

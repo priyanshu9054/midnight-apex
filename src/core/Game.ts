@@ -1,15 +1,30 @@
 import * as THREE from 'three';
 import { RendererCore, type QualityPreset } from './Renderer';
+import { Race, READY } from './Race';
+import { MotorAudio } from './MotorAudio';
+import { Particles } from '../world/Particles';
+import { RivalVisual } from '../car/RivalVisual';
+import { CarEffects } from '../car/CarEffects';
+import { SPECS } from '../car/specs';
+import { lineup, type Racer } from './roster';
+import { eyesOf } from '../car/garage';
+import type { CarId, CarLook } from '../car/CarModel';
+import { RaceGrid } from '../world/RaceGrid';
+import { spectators } from '../world/dressing';
+import { streetHeight, streetPitch, streetRoll } from '../world/height';
 import { Input } from './Input';
 import { CarPhysics, type CarSnapshot } from '../car/CarPhysics';
 import { CarVisual } from '../car/CarVisual';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { buildTestTrack } from '../world/TestTrack';
 import { buildStreetDistrict } from '../world/Street';
-import { buildNightEnvironment, type NightEnvironment } from '../world/Environment';
+import { buildIsland, type Island } from '../world/island/Island';
+import { air } from '../world/island/air';
+import { buildNightEnvironment, Reflections, type NightEnvironment } from '../world/Environment';
 import { HUD } from '../ui/HUD';
 import { TuningPanel } from '../ui/TuningPanel';
 import { live } from '../config/tuning';
+import { TRACKS, trackAfter, trackById } from '../config/tracks';
 import { angleDelta, lerp } from '../util/math';
 
 const emptySnapshot = (): CarSnapshot => ({
@@ -22,27 +37,40 @@ const emptySnapshot = (): CarSnapshot => ({
   steerAngle: 0,
   wheelSpin: 0,
   speed: 0,
+  travel: [0, 0, 0, 0],
 });
+
+const LAMPLIGHT = new THREE.Color(.55, .58, .66);
 
 export class Game {
   readonly core: RendererCore;
   readonly input: Input;
-  readonly physics = new CarPhysics();
+  readonly physics: CarPhysics;
   readonly car = new CarVisual();
   readonly camera: ChaseCamera;
-  readonly hud = new HUD();
+  race?: Race;
+  private grid?: RaceGrid;
+  private readonly opponents: { visual: RivalVisual; prev: CarSnapshot; curr: CarSnapshot; blend: CarSnapshot }[] = [];
+  private sprintFinish?: THREE.Mesh;
+  private readonly field: Racer[];
+  private readonly glows: THREE.Color[];
+  readonly hud: HUD;
   readonly tuner: TuningPanel;
 
   /** Both scenes expose the same shape, so the game does not care which. */
   private track!: {
     group: THREE.Group;
-    collision: import('../world/SegmentField').SegmentField;
+    updateStreet?: (position: THREE.Vector3, reflections: boolean) => void;
+    setMirror?: (width: number) => void;
+    collision: import('../car/CarPhysics').CollisionWorld;
     spawn: { x: number; z: number; yaw: number };
     length: number;
     stats: { barrierSegments: number };
   };
-  scene_name: 'street' | 'track' = 'street';
-  private env!: NightEnvironment;
+  scene_name: 'street' | 'track' | 'island' = 'street';
+  private env?: NightEnvironment;
+  island?: Island;
+  private reflections?: Reflections;
   /** Set once init() has finished. The smoke test waits on this. */
   ready = false;
   /** Debug noclip. Used to measure top speed without a 1.6 km lap limit. */
@@ -52,8 +80,16 @@ export class Game {
   /** When set, the game stops driving the camera. Used by the garage and by
    *  the automated screenshot pass. */
   freeCamera = false;
+  /** The names of this track and the next, for the HUD. */
+  private get place() {
+    const { title, local } = trackById(this.scene_name) ?? TRACKS[0];
+    return { title, local, other: trackAfter(this.scene_name).title };
+  }
   private rafId = 0;
 
+  private throttleHeld = false;
+  private particles?: Particles;
+  private finishTime = 0;
   private accumulator = 0;
   private lastTime = 0;
   private sessionTime = 0;
@@ -67,33 +103,115 @@ export class Game {
   private statTimer = 0;
   private fps = 0;
 
-  constructor(container: HTMLElement) {
-    this.core = new RendererCore(container);
+  /** `mine` is the player's car and how it is dressed. `audio` may already be playing music from the menus. */
+  constructor(container: HTMLElement | RendererCore, private readonly mine: { car: CarId; look?: Partial<CarLook> } = { car: 'r34' },
+    private readonly audio = new MotorAudio(), driver = '') {
+    this.core = container instanceof RendererCore ? container : new RendererCore(container);
+    this.physics = new CarPhysics(SPECS[mine.car]);
+    this.field = lineup(mine.car, driver);
+    this.glows = this.field.map((r,i) => new THREE.Color(i ? r.underglow ?? 0 : 0x1a52ff));
+    this.hud = new HUD(SPECS[mine.car]);
     this.input = new Input();
     this.camera = new ChaseCamera(this.core.camera);
+    this.camera.eyes = eyesOf(mine.car);
     this.tuner = new TuningPanel();
+    this.audio.onNote = text => this.hud.note(text);
   }
 
   async init(onProgress?: (msg: string) => void): Promise<void> {
-    onProgress?.(this.scene_name === 'street' ? 'Lighting the boulevard' : 'Laying tarmac');
-    this.track = this.scene_name === 'street' ? buildStreetDistrict() : buildTestTrack();
+    onProgress?.({ street: 'Lighting the boulevard', track: 'Laying tarmac', island: 'Raising the island' }[this.scene_name]);
+    const district = this.scene_name === 'street' ? buildStreetDistrict() : undefined;
+    const island = this.island = this.scene_name === 'island' ? buildIsland(this.core.renderer, this.core.scene) : undefined;
+    const venue = district ?? island;
+    this.track = venue ?? buildTestTrack();
     this.core.scene.add(this.track.group);
-
-    onProgress?.('Lighting the sky');
-    this.env = buildNightEnvironment(this.core.renderer, this.core.scene);
+    if (island) {
+      this.core.camera.far = 6000;
+      this.core.camera.updateProjectionMatrix();
+    } else {
+      onProgress?.('Lighting the sky');
+      this.env = buildNightEnvironment(this.core.renderer, this.core.scene);
+    }
 
     onProgress?.('Building the car');
-    await this.car.load();
+    await this.car.load({ model: this.mine.car, look: this.mine.look });
     this.core.scene.add(this.car.group);
 
     // Spawn a little behind the line so the first thing you see is the straight.
     this.physics.setSpawn(this.track.spawn.x, this.track.spawn.z, this.track.spawn.yaw);
+    if (venue) {
+      this.race = new Race(venue.circuit, this.physics, this.field);
+      const start = new THREE.Vector3(venue.spawn.x,0,venue.spawn.z);
+      this.grid = new RaceGrid(this.scene,start,venue.spawn.yaw);
+      onProgress?.('Calling the crew');
+      const crowd = this.grid.populate(this.scene,district ? spectators(district.circuit) : island!.people)
+        .catch(error => console.warn('[crowd] unavailable', error));
+      const rivals = await Promise.all(this.field.slice(1).map(({ spec, look, underglow }) =>
+        RivalVisual.create({ model: SPECS[spec].model, look, underglow })));
+      for (const visual of rivals) {
+        this.scene.add(visual.group);
+        this.opponents.push({visual, prev:emptySnapshot(), curr:emptySnapshot(), blend:emptySnapshot()});
+      }
+      const finish = this.race.sprintRoute.at(-1)!;
+      const previous = this.race.sprintRoute.at(-2)!;
+      const stripe = new THREE.PlaneGeometry(18,.65).rotateX(-Math.PI/2);
+      this.sprintFinish = new THREE.Mesh(stripe, new THREE.MeshBasicMaterial({color:0xffdfac}));
+      this.sprintFinish.position.set(finish.x,streetHeight(finish.x,finish.z)+.035,finish.z);
+      this.sprintFinish.rotation.y = Math.atan2(finish.x-previous.x,finish.z-previous.z);
+      this.scene.add(this.sprintFinish);
+      this.snapRivals();
+      await Promise.all([crowd, district?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error))]);
+    }
+    this.particles = new Particles(this.scene);
     this.physics.snapshot(this.prev);
     this.physics.snapshot(this.curr);
     this.camera.reset(this.curr);
 
+    if (district) {
+      onProgress?.('Polishing the paint');
+      this.reflections = new Reflections(this.core.renderer, this.scene);
+      const cars = [this.car.group, ...this.opponents.map(o => o.visual.group)];
+      this.track.updateStreet?.(this.car.root.position, false);
+      this.reflections.bake([[0,-205],[0,-40],[0,160],[61,330],[122,150],[122,-150],[61,-330]]
+        .map(([x,z]) => new THREE.Vector3(x,1.6+streetHeight(x,z),z)), cars);
+      this.core.onQuality = q => {
+        this.reflections!.enabled = q.probe;
+        this.particles!.budget = q.particles;
+        this.track.setMirror?.(q.mirror);
+      };
+      this.core.onQuality(this.core.settings);
+      onProgress?.('Warming the tyres');
+      // Once on each side of the city, because the two halves are never shown together.
+      for (const [x,z] of [[122,0],[0,-205]]) {
+        this.track.updateStreet?.(new THREE.Vector3(x,0,z), this.core.settings.mirror > 0);
+        this.reflections.update(new THREE.Vector3(x,0,z), 0);
+        this.core.prewarm();
+      }
+    }
+    if (island) {
+      onProgress?.('Polishing the paint');
+      this.reflections = new Reflections(this.core.renderer, this.scene, 4200);
+      this.core.onQuality = q => {
+        this.reflections!.enabled = q.probe;
+        this.particles!.budget = q.particles;
+        island.setGrass(q.mirror > 700 ? 1 : q.mirror ? .55 : .2);
+      };
+      this.core.onQuality(this.core.settings);
+      onProgress?.('Warming the tyres');
+      island.update(0, this.core.camera);
+      this.reflections.update(this.car.root.position, 0);
+      this.core.prewarm();
+    }
     this.ready = true;
     onProgress?.('Ready');
+  }
+
+  private snapRivals() {
+    this.opponents.forEach((rival,i) => {
+      const car = this.race!.drivers[i+1].car;
+      car.snapshot(rival.prev);
+      car.snapshot(rival.curr);
+    });
   }
 
   start(): void {
@@ -118,8 +236,9 @@ export class Game {
 
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
-    // A long stall (tab switch, GC) must not be replayed as real time.
-    const dt = Math.min(rawDt, 0.25);
+    // A long stall (tab switch, GC) must not be replayed as real time. The first
+    // frame can also be stamped earlier than start(), and time must never run back.
+    const dt = Math.min(Math.max(rawDt, 0), 0.25);
 
     this.handleActions();
 
@@ -143,7 +262,18 @@ export class Game {
     let steps = 0;
     while (this.accumulator >= stepTime && steps < live.sim.maxStepsPerFrame) {
       this.physics.snapshot(this.prev);
-      this.physics.step(stepTime, this.input.sample(), this.collisionEnabled ? this.track.collision : null);
+      const input = this.input.sample();
+      const world = this.collisionEnabled ? this.track.collision : null;
+      if (this.race) {
+        const pressed = input.throttle > .1;
+        if (pressed && !this.throttleHeld && this.race.countdown > 3) this.race.start();
+        this.throttleHeld = pressed;
+        this.opponents.forEach(rival => copySnapshot(rival.curr,rival.prev));
+        this.race.step(stepTime,input,world);
+        this.opponents.forEach((rival,i) => this.race!.drivers[i+1].car.snapshot(rival.curr));
+      } else {
+        this.physics.step(stepTime,input,world);
+      }
       this.physics.snapshot(this.curr);
       this.accumulator -= stepTime;
       steps++;
@@ -155,45 +285,123 @@ export class Game {
     const alpha = this.paused ? 1 : Math.min(1, this.accumulator * live.sim.hz);
     interpolate(this.prev, this.curr, alpha, this.blend);
 
+    const realDt = dt;
+    if (this.paused) dt = 0;
     this.car.apply(dt, this.blend, {
+      backfire: this.physics.backfire,
       brake: this.input.driver.brake,
-      nitroBlend: this.physics.nitroBlend,
+      nitro: this.physics.nitroBlend,
+      speed: this.physics.speed,
       rearGripMul: this.physics.rearGripMul,
       reverse: this.physics.gear === 0,
     });
 
-    if (!this.freeCamera) {
-      this.camera.update(
-        dt,
-        this.blend,
-        this.physics.slipAngle,
-        this.physics.nitroBlend,
-        this.physics.lastImpact,
-      );
+    if (this.race) {
+      this.grid!.update(dt,this.race.countdown,this.core.camera.position);
+      this.sprintFinish!.visible = this.race.mode === 'sprint';
+      alignToRoad(this.car.root,this.blend);
+      this.opponents.forEach((rival,i) => {
+        const entry = this.race!.drivers[i+1];
+        interpolate(rival.prev,rival.curr,alpha,rival.blend);
+        const distance = Math.hypot(this.blend.x-rival.blend.x,this.blend.z-rival.blend.z);
+        rival.visual.group.visible = distance < (this.island ? 420 : 240) && this.race!.mode !== 'roam';
+        if (!rival.visual.group.visible) return;
+        rival.visual.apply(dt,rival.blend,{
+          brake: this.race!.countdown > 0 ? 1 : entry.controls.brake, backfire: entry.car.backfire, nitro: entry.car.nitroBlend,
+          reverse: entry.car.gear === 0, speed: entry.car.speed,
+        },distance);
+        alignToRoad(rival.visual.group,rival.blend);
+      });
     }
 
+    if (this.particles && dt > 0) {
+      this.particles.emit(this.physics,dt,this.glows[0]);
+      this.opponents.forEach((_,i) => {
+        const car = this.race!.drivers[i+1].car;
+        if (Math.hypot(car.x-this.physics.x,car.z-this.physics.z) < 60) this.particles!.emit(car,dt,this.glows[i+1]);
+      });
+      this.particles.update(dt);
+    }
+
+    if (!this.freeCamera) {
+      this.finishTime = this.race?.finished ? this.finishTime+dt : 0;
+      const outside = !!this.race && ((this.race.countdown > 3 && this.race.countdown < READY) || this.finishTime > 1.6);
+      this.car.hero?.setInside(this.camera.mode === 'cockpit' && !outside);
+      if (this.race && this.race.countdown > 3 && this.race.countdown < READY) {
+        this.camera.introduction(this.blend,(READY-this.race.countdown)/(READY-3));
+      } else if (this.finishTime > 1.6) this.camera.celebrate(this.blend,this.finishTime);
+      else this.camera.update(dt,this.blend,{
+        slipAngle: this.physics.slipAngle, nitro: this.physics.nitroBlend, impact: this.physics.lastImpact,
+        aLong: this.physics.aLong, rough: this.physics.traction < .8 ? 1 : 0,
+      });
+      if (this.race) {
+        const cam = this.core.camera;
+        cam.position.y += streetHeight(cam.position.x,cam.position.z);
+        cam.rotateX(streetPitch(this.blend.x,this.blend.z,this.blend.yaw));
+      }
+    }
+
+    const events = this.race?.events ?? [];
     this.hud.update({
       speedKmh: this.physics.speedKmh,
       rpm: this.physics.rpm,
       gear: this.physics.gear,
       nitro: this.physics.nitroCharge,
       nitroActive: this.physics.nitroActive,
-      driftScore: this.physics.driftScore,
-      driftCombo: this.physics.driftCombo,
-      drifting: this.physics.driftCombo > 0,
+      drift: {
+        score: this.physics.driftScore, combo: this.physics.driftCombo, side: this.physics.driftDir, angle: this.physics.driftAngle,
+        ends: this.physics.driftEnds, end: this.physics.driftEnd, won: this.physics.driftWon,
+      },
       timeSeconds: this.sessionTime,
+      race: this.race?.view(),
+      place: this.island
+        ? { ...this.place, sky: this.island.air.name, surface: this.island.circuit.surface(this.physics.x, this.physics.z) }
+        : { ...this.place, sky: 'Wet' },
+      events,
     });
+    this.audio.update(realDt,{
+      car: this.physics, race: this.race, events, camera: this.core.camera,
+      paused: this.paused, hidden: document.hidden, cabin: this.camera.mode === 'cockpit',
+    });
+    events.length = 0;
 
     // Keep the sky centred on the camera so it never clips the far plane.
-    this.env.sky.position.copy(this.core.camera.position);
+    this.env?.sky.position.copy(this.core.camera.position);
+    if (this.island) {
+      this.island.update(dt, this.core.camera);
+      this.island.headlights(this.car.root.position, this.physics.yaw);
+      const day = this.island.air.current;
+      CarEffects.dark = this.core.night = day.dark;
+      CarEffects.wet = day.wet;
+      this.grid?.daylight(day.dark, air.uSunDir.value, day.sun, day.fillSky, day.fillGround);
+      if (this.particles) {
+        this.particles.wet = day.wet;
+        // Smoke and dust take the colour of the sky and sun they hang in. 1 is a lamp-lit street.
+        this.particles.light.copy(day.sun).multiplyScalar(.62).add(day.fillSky).add(LAMPLIGHT);
+      }
+    }
 
-    this.core.render();
+    this.track.updateStreet?.(this.car.root.position, this.core.settings.mirror > 0);
+    this.reflections?.update(this.car.root.position,dt);
+    this.core.render(dt,{
+      speed: Math.min(1,this.physics.speed/live.engine.nitroMaxSpeed), nitro: this.physics.nitroBlend,
+      impact: this.physics.lastImpact, chase: this.camera.mode === 'chase',
+    });
   }
 
   private handleActions(): void {
     if (this.input.consume('camera')) this.camera.toggle();
-    if (this.input.consume('reset')) {
-      this.physics.reset();
+    if (this.input.consume('start')) this.race?.start();
+    if (this.input.consume('manual')) this.physics.manual = !this.physics.manual;
+    if (this.input.consume('upshift')) this.physics.shift(1);
+    if (this.input.consume('downshift')) this.physics.shift(-1);
+    const change = this.input.consume('event') && !!this.race;
+    if (this.input.consume('reset') || change) {
+      if (!this.race) this.physics.reset();
+      else if (change || this.race.finished || this.race.countdown>0) this.race.restart(change);
+      else this.race.recover();
+      this.snapRivals();
+      this.particles?.reset();
       this.physics.snapshot(this.prev);
       this.physics.snapshot(this.curr);
       this.camera.reset(this.curr);
@@ -202,6 +410,24 @@ export class Game {
     if (this.input.consume('pause')) {
       this.paused = !this.paused;
       this.hud.setPaused(this.paused);
+    }
+    if (this.input.consume('mute')) {
+      this.audio.muted = !this.audio.muted;
+      this.hud.note(this.audio.muted ? 'Sound off' : 'Sound on');
+    }
+    if (this.input.consume('song')) this.audio.music?.next();
+    if (this.input.consume('music')) this.audio.music?.toggle();
+    if (this.input.consume('louder')) this.audio.music?.turn(.1);
+    if (this.input.consume('quieter')) this.audio.music?.turn(-.1);
+    if (this.input.consume('carLouder')) this.audio.turn(.1);
+    if (this.input.consume('carQuieter')) this.audio.turn(-.1);
+    if (this.input.consume('weather') && this.island) this.hud.note(this.island.nextDay());
+    const swap = this.input.consume('map'), leave = this.input.consume('menu'), garage = this.input.consume('garage');
+    if ((swap || leave || garage) && this.race) {
+      // Each track is its own world, so the page starts afresh on the other one, on the start screen or in the garage.
+      const url = new URL(location.href);
+      if (leave) url.searchParams.delete('scene'); else if (garage) { url.searchParams.set('scene', this.scene_name); url.searchParams.set('garage', '1'); } else url.searchParams.set('scene', trackAfter(this.scene_name).id);
+      location.assign(url);
     }
     if (this.input.consume('tuning')) this.tuner.toggle();
   }
@@ -247,6 +473,10 @@ export class Game {
   }
 }
 
+function copySnapshot(from: CarSnapshot, to: CarSnapshot): void {
+  interpolate(from, from, 1, to);
+}
+
 function interpolate(a: CarSnapshot, b: CarSnapshot, t: number, out: CarSnapshot): void {
   out.x = lerp(a.x, b.x, t);
   out.z = lerp(a.z, b.z, t);
@@ -257,4 +487,10 @@ function interpolate(a: CarSnapshot, b: CarSnapshot, t: number, out: CarSnapshot
   out.steerAngle = lerp(a.steerAngle, b.steerAngle, t);
   out.wheelSpin = a.wheelSpin + angleDelta(a.wheelSpin, b.wheelSpin) * t;
   out.speed = lerp(a.speed, b.speed, t);
+  for (let i = 0; i < 4; i++) out.travel[i] = lerp(a.travel[i], b.travel[i], t);
+}
+
+function alignToRoad(object: THREE.Object3D,s: CarSnapshot) {
+  object.position.y = streetHeight(s.x,s.z);
+  object.rotation.set(streetPitch(s.x,s.z,s.yaw),s.yaw,streetRoll(s.x,s.z,s.yaw),'YXZ');
 }

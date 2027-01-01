@@ -1,14 +1,28 @@
 # Midnight Apex
 
-A night-city street racing game in the browser. Tuned coupes, wet asphalt, neon,
-underglow, nitro and drifting — built with Vite, TypeScript and three.js.
+A night street race in the browser: pick one of six tuned cars and race seven
+rivals on wet asphalt, under neon, with nitro and drifting. Built with Vite,
+TypeScript and three.js.
 
-All cars, names and logos are original. No real brands, no film references.
+The game opens on a start screen: type your name the first time, pick a track from its
+picture, then choose a car in the garage. The name shows in the running order and the
+results; `C` on the start screen changes it, and it is only kept in your browser.
+`H` brings you back to the tracks, `V` to the garage, and `G` jumps straight to the
+other track.
 
-> **Status: Milestone 1 complete, Milestone 2 in progress.**
-> The hero car is modelled in Blender and one night street district is built.
-> Events, AI, traffic, audio and effects are not built yet. See
-> [PLAN.md](PLAN.md).
+In the garage you choose the car, one of 12 paints, and plain paint or one of seven
+sets of graphics. Each car keeps its own look between visits. The cars really drive
+differently, and the bars show measured figures. If you take a rival's car, that
+rival drives a Skyline R34 instead.
+
+- **Bayside**, the night city: a 1.48 km lap with a three-lap circuit and a one-way sprint.
+- **Aoba Island**, open country by day: one 5.7 km stage over hills, coast, a village
+  and an earth road, with corner callouts, plus free drive with no rivals or clock.
+  `T` changes the weather: clear evening, heavy rain, northern lights, morning.
+
+> **Before you publish it:** the cars are real models with real names and badges.
+> See [CREDITS.md](CREDITS.md) for the credits you must keep and what the
+> licences do not cover.
 
 ## Run it
 
@@ -21,13 +35,16 @@ Other scripts:
 
 ```bash
 npm run build        # typecheck + production build
-npm run sim          # headless check of acceleration, braking and cornering
+npm run sim          # headless check of acceleration, braking, cornering and drifting
+npm run sim:race     # headless eight-car race with nobody at the wheel (add -- island, a car such as supra, or both)
+node art/scripts/make_music.mjs  # re-render the soundtrack (macOS)
 node tools/smoke.mjs # drives the game in real Chrome, screenshots to shots/
 ```
 
 URL options: `?quality=low|medium|high` (default `high`) and
-`?scene=street|track` (default `street`). The test track is the controlled
-environment used to measure handling; the street is the game.
+`?scene=street|island|track`, which skips the start screen and the garage and uses
+your last car. The test track is the
+controlled environment used to measure handling; the street and the island are the game.
 
 ## Controls
 
@@ -36,45 +53,96 @@ environment used to measure handling; the street is the game.
 | Steer | `A` / `D` or arrows | Left stick |
 | Throttle | `W` / up | Right trigger |
 | Brake / reverse | `S` / down | Left trigger |
-| Handbrake | `Space` | A / X |
+| Handbrake, and start a drift | `Space` while steering | A / X |
 | Nitro | `Shift` | B |
-| Camera (chase / hood) | `C` | Y |
-| Reset car | `R` | Back |
+| Start / skip the grid walk | `W` or `Enter` | — |
+| Camera (chase / hood / bumper / cockpit) | `C` | Y |
+| Automatic / manual gearbox | `M` | — |
+| Shift down / up | `Q` / `E` | — |
+| Reset car, or restart before the start and after the finish | `R` | Back |
+| Switch event: circuit / sprint, or race / free drive on the island | `B` | — |
+| Change your name on the start screen | `C`, or click it | — |
+| Choose a track on the start screen | `←` `→` or `A` `D`, then `Enter`, or the mouse | Left stick or D-pad, then A |
+| Garage: car, paint, graphics | `←` `→`, `↑` `↓`, `X`, or the mouse | Left stick or D-pad, X / Y |
+| Garage: turn the car, drive, back to the tracks | drag, `Enter`, `Esc` | Right stick, A, B |
+| Back to the start screen, or to the garage | `H`, `V` | — |
+| Switch track: Bayside / Aoba Island | `G` | — |
+| Change the weather (island) | `T` | — |
 | Pause | `Esc` | Start |
+| All sound on / off | `F` | — |
+| Music on / off, next song, volume | `J`, `N`, `[` `]` | — |
+| Car sound volume | `-` `=` | — |
 | Tuning panel | `` ` `` | — |
+
+Car noise is there when it means something: your own car while it moves under power,
+and other cars when they are close. The rest of the time you hear the music, which
+plays from the first menu on. Browsers keep a page silent until the first key press
+or click.
+
+Hold the revs in the middle of the dial as the lights change for a perfect
+launch. Drifting and slipstreaming refill the nitro.
+
+### Drifting
+
+1. At 40 km/h or more, turn in and tap the handbrake. The back steps out.
+2. Stay on the throttle and balance the angle with the wheel: into the bend opens it,
+   against the bend closes it. Lift off, and the tyres grip again.
+3. The arc on screen leans the way the nose does. Its green stretch, 22° to 42°, scores
+   full points and nitro. A shallow slide runs wide and a deep one cuts in, so the angle
+   also picks your line.
+
+Nothing holds the angle for you. Keep turning in and the car goes past 60° and spins,
+which loses the points, as does a hard hit. Straighten up and they are yours. Two drifts
+within about a second count as one chain.
+
+To race to your own songs, put them in [my-music/](my-music/README.md); they
+replace the game's two tracks.
 
 ## How it is put together
 
 ```
 src/
-  config/tuning.ts     every handling number, in one place
+  config/tuning.ts     handling and camera numbers, editable live on the ` key
+  config/tracks.ts     the tracks: names, facts, pictures, the view from the garage
   core/
     Game.ts            fixed 120 Hz physics loop with render interpolation
-    Renderer.ts        WebGLRenderer, ACES, bloom, quality presets
-    Input.ts           keyboard + gamepad, raw axes only
+    Race.ts, roster.ts countdown, laps, positions and the AI drivers
+    driver.ts          the player's name
+    Renderer.ts        quality presets, adaptive resolution, film grade
+    PostFx.ts          one HDR frame, glow, finishing pass
+    MotorAudio.ts      when and how cars, crowd and collisions sound (engine-voice.js)
+    Music.ts           the soundtrack and your own songs
+    Input.ts           keyboard and gamepad
   car/
-    CarPhysics.ts      arcade bicycle model: separate front/rear grip, drift
-    CarVisual.ts       loads car.glb if present, else builds the car in code
-    ProceduralCar.ts   lofted widebody coupe, lights, underglow, exhaust
-    geometry/          loft, wheel and procedural texture helpers
-  camera/ChaseCamera.ts  lagged chase rig + hood camera
+    specs.ts           mass, torque curve, gears and drivetrain of each car
+    CarPhysics.ts      four tyres, slip, weight transfer, turbo, gearbox, nitro
+    CarModel.ts        loads the cars; paint, lamps, glass, levels of detail
+    CarEffects.ts      underglow, contact shadow, lamp glare, exhaust flame
+    garage.ts          the cars you can pick, paints, graphics, and your saved choices
+    ProceduralCar.ts   the code-built car, used if no model loads
+  camera/ChaseCamera.ts  chase, hood, bumper, cockpit, grid walk, finish orbit
   world/
-    Street.ts          the night LA district: boulevard, back strip, overpass
-    buildings.ts       procedural city blocks, merged per material
-    cityTextures.ts    facade, shopfront and neon atlases drawn to canvas
-    roadkit.ts         centrelines, ribbons, kerbs, wet asphalt
+    Street.ts          puts the district together
+    circuit.ts, height.ts  the lap and its hills
+    buildings.ts, shopGlass.ts, cityTextures.ts  blocks, shop interiors, signs
+    facades.ts          balconies, fins and lit rooms on the building fronts
+    dressing.ts, RaceGrid.ts, Crowd.ts, parked.ts  street furniture and people
+    dockyard.ts, expressway.ts  the port, viaduct and tunnel
+    Particles.ts       smoke, spray, sparks and skid marks
+    Environment.ts     sky, fog, baked and live reflections
+    GarageRoom.ts      the workshop behind the garage screen
     TestTrack.ts       the handling proving ground
-    SegmentField.ts    barrier collision on a uniform grid
-    Environment.ts     night sky, fog and image-based lighting
-  ui/
-    HUD.ts             speedometer, gear, nitro, drift score, debug readout
-    TuningPanel.ts     live handling editor on the ` key
-tools/
-  sim-accel.ts         headless physics measurements
-  cdp.mjs / smoke.mjs  dependency-free Chrome driver and smoke test
+    island/            Aoba Island
+      terrain.ts       the route, hills, farmland and woods as plain numbers
+      stage.ts         guard rails, grip of each surface, what stops a car
+      ground.ts        land, road and sea
+      flora.ts         grass and trees
+      roadside.ts      village, power lines, rails, flags, arrow boards, people
+      air.ts, Rain.ts  sun, sky, haze and the four kinds of day
+  ui/                  start screen (TrackMenu.ts), garage (GarageMenu.ts), HUD, tuning panel
+tools/                 physics and race simulations, Chrome smoke test, car viewer
 art/                   Blender sources and scripts (see art/README.md)
-public/models/car.glb  the hero car, built by art/scripts/build_car.py
-public/draco/          three.js Draco decoder, for the compressed model
+my-music/              your own songs, never committed or built
 ```
 
 ### Driving model
@@ -82,39 +150,29 @@ public/draco/          three.js Draco decoder, for the compressed model
 Physics runs at a fixed 120 Hz and the renderer interpolates between the last
 two states, so the car behaves identically at 30, 60 or 144 FPS.
 
-The lateral model is a bicycle model with independent front and rear axles.
-Each axle has its own peak grip, peak slip angle and post-peak falloff, so the
-car can understeer or oversteer on its own terms. The handbrake drops rear grip
-instantly and it returns gradually, which is what makes a drift hold instead of
-snapping straight. Below walking pace the model blends into a kinematic steer,
-because slip angles are meaningless when you are barely moving.
-
-Every number lives in `src/config/tuning.ts` and can be edited live on the
-`` ` `` key.
+Each tyre has its own load, slip angle and wheel speed. Weight moves with
+braking, cornering and power, torque reaches the axles according to the car's
+drivetrain, and a tyre asked to do two things at once does each less well.
+While the tyres grip, an assist keeps the nose within a few degrees of the car's path and
+leaves some of the brakes' share of grip for turning. Starting a drift switches that off
+and hands the angle to the driver. Rivals drive the same physics as you, balance their
+own drifts, and never get extra power.
 
 ### Rendering
 
-ACES tone mapping with restrained bloom (high threshold, so only real light
-sources glow and the road stays readable). The only real lights in the scene
-are the two headlights and a weak underglow point light; every street lamp is
-emissive geometry plus a fake light pool on the tarmac, and all of them are
-merged into single meshes.
+The scene is drawn once into a multisampled HDR frame, then glow, speed blur and
+grading are added in a single pass. The road mirrors the street through a
+low-resolution planar reflection. Car paint reflects a baked view of each part of
+the city plus a small live view of what is passing. Contact shadows and ambient
+occlusion are baked or painted under the cars, not computed in screen space.
 
-### The district
-
-One Los Angeles-style street, closed into a raceable block: a 560 m neon
-boulevard with lit shopfronts, projecting signs, palms and a kerbside street
-meet; two cross streets; and an industrial back strip running under a freeway
-overpass. A 1.51 km lap.
-
-Every building, sign, palm and parked car is generated at load time from
-canvas textures and merged or instanced geometry, so the whole district draws
-in about 100 calls.
+Presets: `low` drops the mirror, glow and shadows; `medium` and `high` differ in
+resolution, mirror size and particle count. When frames run late the game lowers
+its resolution, and takes it back if that does not help.
 
 ## Assets
 
-No downloaded assets. The city and all textures are generated in code; the
-hero car is modelled in Blender by script and exported to
-`public/models/car.glb` (Draco-compressed, 0.47 MB). Delete that file and the
-game falls back to a car built in code. See [art/README.md](art/README.md) for
-the model contract and [CREDITS.md](CREDITS.md) for licences.
+The six race cars are adapted from CC BY 4.0 models; everything else is made by
+the scripts and code in this repository. Authors, links and terms are in
+[CREDITS.md](CREDITS.md), and the model contract is in
+[art/README.md](art/README.md).

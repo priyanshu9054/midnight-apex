@@ -6,7 +6,7 @@
  * screenshots the way a person would.
  */
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -32,6 +32,8 @@ export async function launchChrome({ port = 9335, width = 1920, height = 1080, h
   if (headless) args.unshift('--headless=new');
 
   const proc = spawn(CHROME, args, { stdio: 'ignore', detached: false });
+  // The profile is of no use to anyone once the browser is gone.
+  process.once('exit', () => { proc.kill('SIGKILL'); try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 }); } catch { /* the system clears its temporary folder */ } });
 
   const deadline = Date.now() + 20000;
   let version = null;
@@ -107,6 +109,9 @@ export class CdpSession {
     await this.send('Runtime.enable');
     await this.send('Log.enable');
     await this.send('Page.navigate', { url });
+    // Without a window nothing has the focus, and key presses would go nowhere.
+    await this.send('Page.bringToFront');
+    await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     return targetId;
   }
 

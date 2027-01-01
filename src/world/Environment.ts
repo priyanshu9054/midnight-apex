@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { liveReflection } from '../car/CarModel';
 
 export interface NightEnvironment {
   envMap: THREE.Texture;
@@ -7,13 +8,7 @@ export interface NightEnvironment {
   dispose(): void;
 }
 
-/**
- * Night sky, fog and the image-based lighting the paint reflects.
- *
- * There are no real lights in the scene apart from a weak ambient and a soft
- * moon key. Everything that looks like a neon light source is emissive
- * geometry feeding bloom, which is what keeps the draw cost flat.
- */
+/** The sky and broad fill lights are shared by the circuit and the city. */
 export function buildNightEnvironment(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -25,18 +20,15 @@ export function buildNightEnvironment(
   pmrem.dispose();
 
   scene.environment = envMap;
-  scene.environmentIntensity = 1.6;
+  scene.environmentIntensity = .85;
   scene.background = new THREE.Color(0x05070f);
-  // The spec asks for fog_density 0.04; taken literally as FogExp2 that is
-  // opaque at 50 m. This is the same haze read at a scale that still lets you
-  // see the next corner, which the brief ranks above everything but handling.
-  scene.fog = new THREE.FogExp2(0x0b1420, 0.0036);
+  scene.fog = new THREE.FogExp2(0x0b0e1a, 0.0056);
 
   // Sky dome, so the horizon is not a flat clear colour.
   const skyGeo = new THREE.SphereGeometry(2200, 32, 20);
   const sky = new THREE.Mesh(
     skyGeo,
-    new THREE.MeshBasicMaterial({ map: equirect, side: THREE.BackSide, fog: false, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: equirect, side: THREE.BackSide, fog: false, depthWrite: false, color: 0x8c8c94 }),
   );
   sky.name = 'sky';
   // Drawn first and never written to depth, so it can sit inside the far plane
@@ -45,24 +37,17 @@ export function buildNightEnvironment(
   sky.frustumCulled = false;
   scene.add(sky);
 
-  const ambient = new THREE.HemisphereLight(0x1d5f8c, 0x14171d, 1.15);
+  const ambient = new THREE.HemisphereLight(0x6a7894, 0x2a2422, 0.26);
   scene.add(ambient);
 
-  // One soft directional light stands in for city spill. No shadow map on it:
-  // on the night track it would be almost invisible and costs a full pass.
-  // Key #00A8FF, rim #FF8C00: the two colours the whole district is lit by.
-  const key = new THREE.DirectionalLight(0x00a8ff, 0.95);
+  const key = new THREE.DirectionalLight(0x7f9ce0, 0.20);
   key.position.set(-120, 180, 90);
   scene.add(key);
-
-  const rim = new THREE.DirectionalLight(0xff8c00, 0.38);
-  rim.position.set(140, 60, -120);
-  scene.add(rim);
 
   return {
     envMap,
     sky,
-    lights: [ambient, key, rim],
+    lights: [ambient, key],
     dispose() {
       envMap.dispose();
       equirect.dispose();
@@ -71,7 +56,86 @@ export function buildNightEnvironment(
   };
 }
 
-/** Equirectangular night sky painted on a canvas: deep blue above, city glow below. */
+/**
+ * What nearby surfaces reflect. Two kinds:
+ *  - baked: the real street captured once from a few spots around the lap, used
+ *    by every material and swapped as the player moves between districts;
+ *  - live: a small cube refreshed one face per frame from the player's car, so
+ *    lamps, signs and rivals slide across the bodywork as you drive.
+ */
+export class Reflections {
+  private readonly baked: { at: THREE.Vector3; map: THREE.Texture }[] = [];
+  private readonly target = new THREE.WebGLCubeRenderTarget(160, {
+    type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+  });
+  private readonly cube: THREE.CubeCamera;
+  /** Stands in while the probe is being drawn, since a texture cannot be read and written at once. */
+  private readonly blank = new THREE.WebGLCubeRenderTarget(1, { type: THREE.HalfFloatType });
+  private face = 0;
+  private filled = 0;
+  private current = -1;
+  enabled = true;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, reach = 420) {
+    this.cube = new THREE.CubeCamera(.6, reach, this.target);
+    // Only scenery marked as worth reflecting, the same set the wet road uses.
+    this.cube.layers.set(1);
+    this.cube.children.forEach(camera => camera.layers.set(1));
+    scene.add(this.cube);
+    liveReflection.uProbe.value = this.target.texture;
+  }
+
+  /** Capture the finished street. `hide` lists moving things that must not be baked in. */
+  bake(spots: THREE.Vector3[], hide: THREE.Object3D[]): void {
+    const shown = hide.map(o => o.visible);
+    hide.forEach(o => { o.visible = false; });
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const tone = this.renderer.toneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    for (const at of spots) this.baked.push({ at, map: pmrem.fromScene(this.scene, .012, .5, 900, { position: at }).texture });
+    this.renderer.toneMapping = tone;
+    pmrem.dispose();
+    hide.forEach((o, i) => { o.visible = shown[i]; });
+  }
+
+  update(position: THREE.Vector3, dt: number): void {
+    let best = 0;
+    this.baked.forEach((b, i) => { if (b.at.distanceToSquared(position) < this.baked[best].at.distanceToSquared(position)) best = i; });
+    if (this.baked.length && best !== this.current) {
+      this.current = best;
+      this.scene.environment = this.baked[best].map;
+      this.scene.environmentIntensity = 1;
+    }
+    if (!this.enabled) { liveReflection.uProbeMix.value = 0; return; }
+
+    this.cube.position.set(position.x, position.y + .95, position.z);
+    if (this.cube.coordinateSystem !== this.renderer.coordinateSystem) {
+      this.cube.coordinateSystem = this.renderer.coordinateSystem;
+      this.cube.updateCoordinateSystem();
+    }
+    this.cube.updateMatrixWorld();
+    const before = this.renderer.getRenderTarget(), shadows = this.renderer.shadowMap.autoUpdate;
+    this.renderer.shadowMap.autoUpdate = false;
+    const mix = liveReflection.uProbeMix.value;
+    liveReflection.uProbe.value = this.blank.texture;
+    liveReflection.uProbeMix.value = 0;
+    // The first cycle fills the whole cube so nothing flashes black.
+    const count = this.filled < 6 ? 6 : 1;
+    for (let n = 0; n < count; n++) {
+      this.target.texture.generateMipmaps = this.face === 5;
+      this.renderer.setRenderTarget(this.target, this.face);
+      this.renderer.render(this.scene, this.cube.children[this.face] as THREE.PerspectiveCamera);
+      this.face = (this.face + 1) % 6;
+      this.filled++;
+    }
+    this.renderer.setRenderTarget(before);
+    this.renderer.shadowMap.autoUpdate = shadows;
+    liveReflection.uProbe.value = this.target.texture;
+    liveReflection.uProbeMix.value = Math.min(1, mix + dt * 2);
+  }
+}
+
+/** Equirectangular night sky painted on a canvas: near black above, city glow and low cloud at the horizon. */
 function makeSkyTexture(): THREE.CanvasTexture {
   const w = 1024;
   const h = 512;
@@ -81,39 +145,48 @@ function makeSkyTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#04060f');
-  grad.addColorStop(0.42, '#0a1130');
-  grad.addColorStop(0.56, '#113a5e');
-  grad.addColorStop(0.64, '#1d6a8e');
-  grad.addColorStop(0.7, '#3a2a18');
-  grad.addColorStop(1.0, '#05060b');
+  grad.addColorStop(0.0, '#02030a');
+  grad.addColorStop(0.34, '#050917');
+  grad.addColorStop(0.46, '#0e1630');
+  grad.addColorStop(0.50, '#232849');
+  grad.addColorStop(0.54, '#1b1626');
+  grad.addColorStop(1.0, '#040509');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
   // Stars, thinning toward the horizon.
-  for (let i = 0; i < 900; i++) {
-    const y = Math.pow(Math.random(), 1.8) * h * 0.5;
-    const a = 0.25 + Math.random() * 0.65 * (1 - y / (h * 0.5));
+  for (let i = 0; i < 500; i++) {
+    const y = Math.pow(Math.random(), 1.5) * h * 0.42;
+    const a = 0.06 + Math.random() * 0.22 * (1 - y / (h * 0.45));
     ctx.fillStyle = `rgba(200,220,255,${a.toFixed(3)})`;
-    const s = Math.random() < 0.08 ? 2 : 1;
+    const s = Math.random() < 0.08 ? 1 : 0.6;
     ctx.fillRect(Math.random() * w, y, s, s);
   }
 
-  // Warm and cool pools of light along the horizon: this is what the car
-  // paint and the wet road actually reflect.
+  // Low cloud lit from beneath by the city.
+  for (let i = 0; i < 70; i++) {
+    const x = Math.random() * w, y = h * (.33 + Math.random() * .16), r = 40 + Math.random() * 120;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, ['rgba(74,62,96,.10)', 'rgba(44,62,112,.10)', 'rgba(110,64,52,.08)'][i % 3]);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.save(); ctx.translate(0, y * .72); ctx.scale(1, .28); ctx.translate(0, 0); ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.restore();
+  }
+
+  // Warm and cool pools of light along the horizon.
   const pools: [number, string, number][] = [
-    [0.08, 'rgba(0,168,255,0.52)', 170],
-    [0.26, 'rgba(255,140,0,0.42)', 150],
-    [0.47, 'rgba(0,168,255,0.46)', 200],
-    [0.63, 'rgba(255,140,0,0.38)', 140],
-    [0.81, 'rgba(0,85,255,0.40)', 190],
+    [0.08, 'rgba(36,96,220,0.34)', 150],
+    [0.26, 'rgba(255,140,40,0.30)', 130],
+    [0.47, 'rgba(120,60,200,0.28)', 170],
+    [0.63, 'rgba(255,120,40,0.26)', 130],
+    [0.81, 'rgba(20,90,230,0.32)', 170],
   ];
   for (const [u, colour, radius] of pools) {
-    const g = ctx.createRadialGradient(u * w, h * 0.62, 0, u * w, h * 0.62, radius);
+    const g = ctx.createRadialGradient(u * w, h * 0.52, 0, u * w, h * 0.52, radius);
     g.addColorStop(0, colour);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(u * w - radius, h * 0.62 - radius, radius * 2, radius * 2);
+    ctx.fillRect(u * w - radius, h * 0.52 - radius, radius * 2, radius * 2);
   }
 
   const tex = new THREE.CanvasTexture(canvas);

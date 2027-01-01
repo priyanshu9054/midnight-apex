@@ -46,14 +46,20 @@ def build_wheel(materials, name='wheel_master'):
 
     # ---- rim barrel and lip ----------------------------------------------
     barrel_profile = [
-        (-HALF_W + 0.004, 0.120), (-HALF_W + 0.004, RIM_R),
+        (-HALF_W + 0.004, 0.225), (-HALF_W + 0.004, RIM_R),
         (HALF_W - 0.002, RIM_R), (HALF_W - 0.002, 0.244),
         (FACE_X + 0.020, 0.246), (FACE_X + 0.020, 0.228),
-        (FACE_X - 0.004, 0.226), (FACE_X - 0.004, 0.120),
+        (FACE_X - 0.004, 0.226), (FACE_X - 0.004, 0.222),
     ]
     barrel = C.revolve('rim_barrel', barrel_profile, segments=48)
     C.set_material(barrel, materials['rim'])
     parts.append(barrel)
+
+    lip = C.revolve('polished_lip', [
+        (.14,.231),(.153,.232),(.155,.238),(.152,.246),(.14,.245),
+    ], segments=64)
+    C.set_material(lip, materials['chrome'])
+    parts.append(lip)
 
     # ---- five twin spokes -------------------------------------------------
     spokes = []
@@ -124,8 +130,8 @@ def _spoke(angle, lean, name):
         t = s / (steps - 1)
         r = r0 + (r1 - r0) * t
         # Blades splay apart toward the rim.
-        a = angle + lean * math.radians(3.0 + 5.0 * t)
-        half = 0.012 + 0.020 * t          # tangential half-width
+        a = angle + lean * math.radians(6.0 + 4.0 * t)
+        half = 0.008 + 0.007 * t          # tangential half-width
         depth_front = FACE_X + 0.014 - 0.004 * t
         depth_back = FACE_X - 0.030 - 0.028 * t
         sa, ca = math.sin(a), math.cos(a)
