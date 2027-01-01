@@ -1,4 +1,5 @@
 import { TRACKS, type Track, type TrackId } from '../config/tracks';
+import { keepLevel, LEVELS, recallLevel, type LevelId } from '../core/level';
 import { driverName, keepName, NAME_ROOM, NOBODY, tidyName } from '../core/driver';
 import { MenuPad } from './menuPad';
 import './menu.css';
@@ -6,7 +7,7 @@ import './menu.css';
 const LAST = 'midnight-apex.track';
 
 /**
- * The start screen: who is driving, then one tall picture per track, the chosen one wider. Once a
+ * The start screen: who is driving and how good the rivals are, then one tall picture per track, the chosen one wider. Once a
  * track is picked its picture fills the screen and stays up while it loads.
  */
 export class TrackMenu {
@@ -15,6 +16,7 @@ export class TrackMenu {
   private readonly status: HTMLElement;
   private readonly form: HTMLFormElement;
   private readonly field: HTMLInputElement;
+  private readonly level: HTMLFieldSetElement;
   private at = 0;
   private settling = false;
   private picked?: (track: Track) => void;
@@ -30,6 +32,11 @@ export class TrackMenu {
         <input id="driver-name" type="text" placeholder="${NOBODY}" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done">
         <button type="submit">Continue</button>
       </form>
+      <fieldset class="level">
+        <legend>Rivals</legend>
+        <div>${LEVELS.map(l => `<label><input type="radio" name="level" value="${l.id}"><span>${l.title}</span></label>`).join('')}</div>
+        <p aria-live="polite"></p>
+      </fieldset>
       <div class="tracks">${TRACKS.map(t => `
         <button type="button" class="track" style="--focus:${t.focus}%">
           <img src="${import.meta.env.BASE_URL}${t.picture}" alt="" draggable="false">
@@ -41,11 +48,14 @@ export class TrackMenu {
           </span>
         </button>`).join('')}
       </div>
-      <footer><span><kbd>&larr;</kbd><kbd>&rarr;</kbd> Choose</span> <span><kbd>C</kbd> Change name</span> <span><kbd>J</kbd> Music</span></footer>
+      <footer><span><kbd>&larr;</kbd><kbd>&rarr;</kbd> Choose</span> <span><kbd>L</kbd> Rivals</span> <span><kbd>C</kbd> Change name</span> <span><kbd>J</kbd> Music</span></footer>
       <p class="loading" role="status"></p>`;
     this.panels = [...this.root.querySelectorAll<HTMLButtonElement>('.track')];
     this.status = this.root.querySelector('.loading')!;
     this.form = this.root.querySelector('form')!;
+    this.level = this.root.querySelector('.level')!;
+    this.level.addEventListener('change', e => this.setLevel((e.target as HTMLInputElement).value as LevelId));
+    this.setLevel(recallLevel().id, false);
     this.field = this.root.querySelector('input')!;
     this.field.addEventListener('input', () => {
       // Counted in letters as people see them, so nothing is cut in half.
@@ -119,6 +129,18 @@ export class TrackMenu {
     setTimeout(() => { this.settling = false; }, 250);
   }
 
+  private setLevel(id: LevelId, keep = true): void {
+    for (const input of this.level.querySelectorAll('input')) input.checked = input.value === id;
+    this.level.querySelector('p')!.textContent = LEVELS.find(l => l.id === id)!.about;
+    if (keep) keepLevel(id);
+  }
+
+  /** Easy, Medium, Hard and round again, for keys and pads. */
+  private nextLevel(): void {
+    const now = LEVELS.findIndex(l => l.id === this.level.querySelector<HTMLInputElement>('input:checked')?.value);
+    this.setLevel(LEVELS[(now + 1) % LEVELS.length].id);
+  }
+
   private fitField(): void { this.field.style.setProperty('--letters', String(Math.max([...this.field.value].length, NOBODY.length) + 1)); }
 
   private select(i: number): void {
@@ -150,7 +172,7 @@ export class TrackMenu {
 
   private fill(i: number): void {
     this.root.classList.add('chosen');
-    this.form.inert = true;
+    this.form.inert = this.level.inert = true;
     this.panels.forEach((panel, k) => { panel.disabled = true; panel.classList.toggle('off', k !== i); });
   }
 
@@ -160,7 +182,10 @@ export class TrackMenu {
       if (e.code === 'Escape' && !e.isComposing) this.panels[this.at].focus({ preventScroll: true });
       return;
     }
+    // Arrows belong to the level buttons while one of them has the focus.
+    if (this.level.contains(e.target as Node) && e.code.startsWith('Arrow')) return;
     if (e.code === 'KeyC') { this.field.focus({ preventScroll: true }); this.field.select(); e.preventDefault(); }
+    else if (e.code === 'KeyL' && !e.repeat) this.nextLevel();
     else if (['ArrowLeft', 'ArrowUp', 'KeyA'].includes(e.code)) { this.move(-1); e.preventDefault(); }
     else if (['ArrowRight', 'ArrowDown', 'KeyD'].includes(e.code)) { this.move(1); e.preventDefault(); }
     // A focused panel turns Enter into a click by itself.
@@ -176,6 +201,7 @@ export class TrackMenu {
     }
     if (pad?.x) this.move(pad.x);
     if (pad?.y) this.move(pad.y);
+    if (pad?.other) this.nextLevel();
     if (pad?.go) this.pick(this.at);
   };
 }

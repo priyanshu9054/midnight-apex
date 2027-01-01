@@ -1,6 +1,7 @@
 import type { CarLook } from '../car/CarModel';
 import type { SpecId } from '../car/specs';
 import { NOBODY } from './driver';
+import { atLevel, levelById, type Level } from './level';
 
 /** How a rival drives. Everything is expressed as what they ask of the car, never as extra grip or power. */
 export interface Style {
@@ -20,6 +21,11 @@ export interface Style {
   slides: number;
   /** Seconds after green. */
   reaction: number;
+  /** Share of the throttle they will use. All of it unless said otherwise. */
+  power?: number;
+  /** Pace given up when well ahead of the player, and found when behind. */
+  wait?: number;
+  push?: number;
 }
 
 export interface Racer {
@@ -65,11 +71,11 @@ const shuffle = <T>(list: T[], luck: () => number): T[] => {
  * The field when the player brings `mine`. More drivers want to race than fit on the grid, so every race draws a fresh
  * mix of the regulars and the visitors. Whoever usually drives the player's car takes the R34, so no two cars look the same.
  */
-export function lineup(mine: SpecId, name = '', luck: () => number = Math.random): Racer[] {
+export function lineup(mine: SpecId, name = '', luck: () => number = Math.random, level: Level = levelById('hard')): Racer[] {
   const [me, ...rivals] = ROSTER.map(r => ({ ...r }));
   const twin = rivals.find(r => r.spec === mine);
   if (twin) Object.assign(twin, { spec: 'r34', look: SPARE });
   const regulars = shuffle(rivals.filter(r => !r.visitor), luck), visitors = shuffle(rivals.filter(r => r.visitor), luck);
   const sure = [...regulars.splice(0, 3), ...visitors.splice(0, 3)], last = shuffle([...regulars, ...visitors], luck);
-  return [{ ...me, spec: mine, name: name || NOBODY }, ...shuffle([...sure, ...last.slice(0, GRID - 1 - sure.length)], luck)];
+  return [{ ...me, spec: mine, name: name || NOBODY }, ...shuffle([...sure, ...last.slice(0, GRID - 1 - sure.length)], luck).map(r => ({ ...r, style: atLevel(r.style, level) }))];
 }

@@ -5,6 +5,7 @@ import { mergeAll } from '../roadkit';
 import { AMBER, CYAN, dice, type Kit, type Lamps } from './kit';
 import type { Glows } from './lights';
 import { bends, blocked, braking, branch, branchAt, branchBends, crossing, island, leaves, length, offRoad, sectionAt, sections, spot, step, wallAt, warehouse, wrap, zoneAt, COUNT, type Bend, type Section } from './layout';
+import { HALL } from './hall';
 import { onLand } from './harbor';
 import { COLD, GARAGE, WARM, type Taken } from './props';
 import { onDeck } from './road';
@@ -38,21 +39,19 @@ function garage({ kit, lamps, glows, signs, people, cars }: Put): void {
     for (let a = -half + 6; a < half; a += 12) for (const e of [-1, 1]) { box('glow', [.14, .1, 2.2], e * (SIDE - 2.4), y + 3.0, a, 0xffb060, 2.4); }
     for (let r = -SIDE + 5; r < SIDE; r += 7.5) for (const e of [-1, 1]) { box('glow', [2, .1, .14], r, y + 3.0, e * (half - 2.2), 0xffb060, 2.4); box('concrete', [.7, 2.8, .7], r + 3.6, y + 1.7, e * (half - 1), 0x565a62); }
   }
+  // What is under that ceiling comes from Blender (see garage.ts). Its lamps are listed here for the cars that pass below.
+  box('concrete', [.3, ROOF, half * 2], SIDE + .36, ROOF / 2, 0, 0x5b5f67);
+  for (let k = 0; k < HALL.bays; k++) for (const r of [-4.25, 4.25]) { const p = at(r, ROOF - .84, -half + (k + .5) * HALL.pitch); lamps.add(p.x, p.y, p.z, WARM, 26, true); glows.halo(p.x, p.y, p.z, AMBER, 2.2, .2); }
+  // Cold strips along the foot of both barriers, and light boxes hung over the walkways where drivers look.
   for (const e of [-1, 1]) {
-    box('concrete', [.5, ROOF, half * 2], e * SIDE, ROOF / 2, 0, 0x5b5f67);
-    // Painted band along the back wall, and bay numbers' worth of pipes under the ceiling.
-    box('steel', [.06, .5, half * 2], e * (SIDE - .28), 1.5, 0, 0x8a4a08);
-    for (const [r, size, c] of [[W + 3.2, .34, 0x8a3b14], [W + 3.9, .22, 0x5c626c], [W + 9, .5, 0x7c828c]] as const) box('steel', [size, size, half * 2 - 1], e * r, ROOF - .45, 0, c);
-  }
-  for (let a = -half + 3; a <= half - 2; a += 8) {
-    box('concrete', [SIDE * 2, .5, .55], 0, ROOF - .2, a, 0x555961);
-    for (const e of [-1, 1]) for (const r of [W + 1.35, W + 8.6]) {
-      box('concrete', [.8, ROOF, .8], e * r, ROOF / 2, a, CONCRETE);
-      for (let k = 0; k < 4; k++) box('steel', [.83, .2, .83], e * r, .35 + k * .4, a, k % 2 ? 0x111214 : YELLOW);
-    }
-    // Twin tubes over each half of the road and one over the bays.
-    for (const r of [-4.2, 4.2]) { box('steel', [.5, .14, 2.9], r, ROOF - .55, a + 4, 0x2c2f35); box('glow', [.1, .06, 2.7], r - .13, ROOF - .65, a + 4, 0xffb765, 6); box('glow', [.1, .06, 2.7], r + .13, ROOF - .65, a + 4, 0xffb765, 6); const p = at(r, ROOF - .8, a + 4); lamps.add(p.x, p.y, p.z, WARM, 62, true); glows.halo(p.x, p.y, p.z, AMBER, 2.6, .28); }
-    for (const e of [-1, 1]) { box('glow', [.09, .06, 2.2], e * (W + 5.6), ROOF - .65, a + 4, 0xffa850, 5); const p = at(e * (W + 5.6), ROOF - .8, a + 4); lamps.add(p.x, p.y, p.z, WARM, 46); }
+    box('glow', [.03, .05, half * 2], e * (W - .035), .085, 0, CYAN, 2.4);
+    (['ad1', 'ad3', 'ad0', 'ad2'] as const).forEach((ad, k) => {
+      const a = -half + (k * 3 + (e > 0 ? 1.18 : 2.18)) * HALL.pitch, r = e * (W + 3.5), p = at(r, 4.02, a - .11);
+      box('steel', [2.72, 1.42, .16], r, 4.02, a, 0x14161b);
+      for (const o of [-1.1, 1.1]) box('steel', [.03, 1.1, .03], r + o, 5.3, a, 0x3a3f48);
+      signs.add(ad, 2.56, 1.28, p.x, p.y, p.z, yaw + PI, { gain: 1.25 });
+    });
+    for (let k = 0; k <= HALL.bays; k += 2) if (k !== 6) box('glow', [.34, .06, .05], e * (HALL.outer - .44), .05, -half + k * HALL.pitch, 0xa030ff, 3);
   }
   // Both mouths: a deep striped beam, the height board and the name of the place.
   for (const e of [-1, 1]) {
@@ -63,9 +62,10 @@ function garage({ kit, lamps, glows, signs, people, cars }: Put): void {
     const l = at(0, ROOF + 5.5, e * (half + 9)); lamps.add(l.x, 9, l.z, WARM, 240);
   }
   // The meet: show cars nose out in the bays and everybody who came to see them.
-  for (let a = -half + 7; a < half - 4; a += 8) for (const e of [-1, 1]) {
-    for (const off of [-1.7, 1.7]) if (rng() < .8) { const p = at(e * (W + 9.9), 0, a + off); cars.push({ x: p.x, z: p.z, yaw: yaw + e * PI / 2 + (rng() - .5) * .1, tint: new THREE.Color(COATS[Math.floor(rng() * COATS.length)]) }); }
-    for (let i = 0; i < 11; i++) { const r = W + 1.2 + rng() ** 1.4 * 4.6, k = a + (rng() - .5) * 7.4; if (Math.abs(((k + half - 3) % 8 + 8) % 8 - 4) > 3.3 && r < W + 2.1) continue; const p = at(e * r, .0, k); people.push({ x: p.x, y: 0, z: p.z, yaw: yaw + e * PI / 2 + (rng() - .5) * .8, mood: .9 - (r - W) * .09 }); }
+  for (let k = 0; k < HALL.bays; k++) for (const e of [-1, 1]) {
+    const a = -half + (k + .5) * HALL.pitch;
+    for (const off of [-1.85, 1.85]) if (rng() < .8) { const p = at(e * (W + 9.9), 0, a + off); cars.push({ x: p.x, z: p.z, yaw: yaw + e * PI / 2 + (rng() - .5) * .1, tint: new THREE.Color(COATS[Math.floor(rng() * COATS.length)]) }); }
+    for (let i = 0; i < 11; i++) { const r = W + 1.2 + rng() ** 1.4 * 4.6, off = (rng() - .5) * 7.2; if (Math.abs(off) > 3.1 && r < W + 2.3) continue; const p = at(e * r, .0, a + off); people.push({ x: p.x, y: 0, z: p.z, yaw: yaw + e * PI / 2 + (rng() - .5) * .8, mood: .9 - (r - W) * .09 }); }
   }
 }
 

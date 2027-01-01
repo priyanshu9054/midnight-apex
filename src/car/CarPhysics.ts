@@ -350,8 +350,8 @@ export class CarPhysics {
     // In a drift the angle sets the line.
     const hang = lerp(live.drift.gripWide, live.drift.gripTight, smoothstep(live.drift.minAngle, live.drift.sweetTo, this.driftAngle));
 
-    // At parking speed slip angles mean nothing, and backing away with the wheel turned must not feel like dragging an anchor.
-    const scrub = reversing ? smoothstep(eng.reverseMaxSpeed * .5, eng.reverseMaxSpeed, this.speed) : 1;
+    // At parking speed slip angles mean nothing: moving off, either way, with the wheel turned must not feel like dragging an anchor.
+    const scrub = reversing ? smoothstep(eng.reverseMaxSpeed * .5, eng.reverseMaxSpeed, this.speed) : smoothstep(1.5, 7, this.speed);
     let forceLong = 0, forceLat = 0, moment = 0, front = 0, rear = 0;
     const cosSteer = Math.cos(this.steerAngle), sinSteer = Math.sin(this.steerAngle);
     for (let i = 0; i < 4; i++) {
@@ -382,7 +382,7 @@ export class CarPhysics {
       let demand = drive + stop;
       if (drive > 0 && !input.handbrake) {
         // Traction control trims most, not all, of the excess. A committed slide gets more rope.
-        const cornering = 1 - st.cornerFirst * this.assist * (1 - this.slide) * smoothstep(.25, 1, Math.abs(alpha) / peak);
+        const cornering = 1 - st.cornerFirst * this.assist * (1 - this.slide) * smoothstep(.25, 1, Math.abs(alpha) * scrub / peak);
         const allowed = capacity * cornering * lerp(1.5, lerp(.86, .93, clamp01(sliding * 3)), this.assist);
         if (drive > allowed) { spin = clamp01((drive / capacity - .9) * .75); demand = allowed + stop; }
       }

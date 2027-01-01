@@ -16,6 +16,8 @@ export const READY = 8;
 
 /** What a race needs to know about the map it is run on. */
 export interface Venue {
+  /** Share of their usual pace the rivals drive at, for a track that is harder to learn than the others. */
+  ease?: number;
   curve: THREE.Curve<THREE.Vector3>;
   spawn: { x: number; z: number; yaw: number };
   clearance(distance: number): number;
@@ -165,7 +167,9 @@ export class Race {
       while (parts < to && Math.hypot(route[parts].x - this.route[parts].x, route[parts].z - this.route[parts].z) < apart) parts++;
       this.fork = { from, to, parts };
     }
-    this.drivers = field.map((r, i) => new Entry(i === 0 ? player : new CarPhysics(SPECS[r.spec]), i, r.style));
+    const { ease = 1 } = venue;
+    this.drivers = field.map(({ spec, style: s }, i) => i === 0 ? new Entry(player, i, s)
+      : new Entry(new CarPhysics(SPECS[spec]), i, { ...s, corner: s.corner * ease, brake: s.brake * ease, power: (s.power ?? 1) * ease }));
     const middles = this.fork ? this.ways.map(way => { const road = { ...way, line: new Float32Array(this.count), curvature: new Float32Array(this.count) }; this.bend(road); return road.curvature; }) : [];
     for (const entry of this.drivers) this.ways.forEach((way, i) => {
       entry.pace[i] = this.planPace(entry, way, way.curvature);
@@ -386,10 +390,10 @@ export class Race {
       } else entry.lapse = 1;
     }
 
-    // Nobody waits for the player and nobody gets extra power, but drivers push harder when behind.
+    // Nobody gets extra grip or power. Drivers push a little harder when behind, and ease off when well ahead: a lot on Easy, hardly at all on Hard.
     const player = this.drivers[0];
     const deficit = clamp((player.progress - entry.progress) * this.stepSize / 160, -1, 1);
-    let desired = entry.pace[entry.way][this.wrap(i + Math.round(car.speed * .05))] * entry.lapse * (1 + .025 * deficit);
+    let desired = entry.pace[entry.way][this.wrap(i + Math.round(car.speed * .05))] * entry.lapse * (1 + (deficit > 0 ? style.push ?? .025 : style.wait ?? .025) * deficit);
 
     // Away from the line a bend is tighter, and at the fork there is no wall on the outside to lean on.
     if (this.fork) {
@@ -481,7 +485,7 @@ export class Race {
     const over = car.speed - desired;
     const loose = Math.abs(car.slipAngle);
     controls.throttle = this.elapsed < style.reaction ? 0
-      : clamp01(-over * .55 + .22) * (loose > .2 && style.slides < .5 ? .55 : 1);
+      : Math.min(style.power ?? 1, clamp01(-over * .55 + .22)) * (loose > .2 && style.slides < .5 ? .55 : 1);
     if (tight > 0) controls.throttle = Math.min(controls.throttle, clamp01(1 - tight * .4));
     controls.brake = car.speed > 3 ? clamp01(Math.max(over * .34, tight * .2 - .6) - .1) : 0;
     entry.flick = Math.max(0, entry.flick - dt);
@@ -571,7 +575,9 @@ export class Race {
     if (this.venue.lost?.(car.x, car.z)) { this.recover(entry); return; }
     const backwards = Math.abs(angleDelta(angle, car.yaw)) > 1.7;
     if (entry.id) {
-      if (entry.back > 0) { entry.back -= dt; entry.stuck = 0; }
+      // Somebody slow to react to green is not stuck.
+      if (this.elapsed < entry.style.reaction + 1.5) entry.stuck = 0;
+      else if (entry.back > 0) { entry.back -= dt; entry.stuck = 0; }
       else entry.stuck = car.vLong < 2 || backwards ? entry.stuck + dt : 0;
       if (car.vLong > 8) entry.backed = false;
       // Nose against something: back out once before giving up.

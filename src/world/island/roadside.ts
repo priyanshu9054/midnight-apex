@@ -3,299 +3,114 @@ import type { Spectator } from '../Crowd';
 import { mergeAll } from '../roadkit';
 import { lerp } from '../../util/math';
 import { outdoors } from './air';
-import { dice } from './flora';
+import { Faces, WHITE, beside, paint, step, tone } from './build';
+import { dice } from './dice';
 import { HALF, bends, curvature, frames, islandHeight, length } from './terrain';
-import { RAIL_AT, flare, flareAt, rails, roadEdge, type Post } from './stage';
+import { RAIL_AT, flare, flareAt, rails, type Post } from './stage';
+import { Village, houses } from './village';
 
-const step = length / frames.length;
-/** A point beside the road. A positive offset is to the left of the way you drive. */
-function beside(along: number, offset: number) {
-  const f = frames[(Math.round(along / step) % frames.length + frames.length) % frames.length];
-  const x = f.pos.x - f.right.x * offset, z = f.pos.z - f.right.z * offset;
-  return { x, z, y: islandHeight(x, z), yaw: Math.atan2(f.tangent.x, f.tangent.z), road: f.pos.y };
-}
 const railed = (along: number, side: number, slack = 0) => rails.some(r => r.side === side && along > r.from - slack && along < r.to + slack);
 /** The start line set has its own furniture. */
 const atStart = (along: number) => along < 230 || along > length - 20;
-
-/** Flat faces gathered by finish, each in one draw. */
-class Faces {
-  readonly position: number[] = []; readonly uv: number[] = []; readonly color: number[] = []; readonly index: number[] = [];
-
-  quad(p: THREE.Vector3[], u: number, v: number, tint: THREE.Color): void {
-    const base = this.position.length / 3;
-    p.forEach((q, i) => {
-      this.position.push(q.x, q.y, q.z);
-      this.uv.push(i === 1 || i === 2 ? u : 0, i > 1 ? v : 0);
-      this.color.push(tint.r, tint.g, tint.b);
-    });
-    this.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-
-  mesh(material: THREE.Material): THREE.Mesh {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.color, 3));
-    g.setIndex(this.index);
-    g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, material);
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.layers.enable(1);
-    return mesh;
-  }
-}
-
-function paint(width: number, height: number, draw: (c: CanvasRenderingContext2D, rng: () => number) => void, repeat = true): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = width; canvas.height = height;
-  draw(canvas.getContext('2d')!, dice(width * 7 + height));
-  const t = new THREE.CanvasTexture(canvas);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
-const planks = () => paint(256, 256, (c, rng) => {
-  for (let i = 0; i < 8; i++) {
-    const l = 178 + rng() * 60;
-    c.fillStyle = `rgb(${l},${l * .97},${l * .93})`;
-    c.fillRect(0, i * 32, 256, 32);
-    for (let k = 0; k < 26; k++) { c.fillStyle = `rgba(30,20,12,${.05 + rng() * .1})`; c.fillRect(rng() * 256, i * 32 + rng() * 30, 30 + rng() * 120, 1); }
-    c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, i * 32, 256, 3);
-  }
-});
-const tiles = () => paint(256, 256, (c, rng) => {
-  for (let r = 0; r < 8; r++) for (let i = 0; i < 8; i++) {
-    const l = 150 + rng() * 75, x = i * 32, g = c.createLinearGradient(x, 0, x + 32, 0);
-    g.addColorStop(0, `rgb(${l * .45},${l * .46},${l * .5})`); g.addColorStop(.45, `rgb(${l},${l},${l * 1.04})`); g.addColorStop(1, `rgb(${l * .55},${l * .56},${l * .6})`);
-    c.fillStyle = g; c.fillRect(x, r * 32, 32, 32);
-    c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(x, r * 32, 32, 4);
-  }
-});
-const windows = () => paint(256, 192, (c, rng) => {
-  c.fillStyle = '#2b2522'; c.fillRect(0, 0, 256, 192);
-  for (let i = 0; i < 2; i++) {
-    const x = 9 + i * 121, g = c.createLinearGradient(0, 10, 0, 182);
-    g.addColorStop(0, '#ffdca0'); g.addColorStop(1, '#d9964f');
-    c.fillStyle = g; c.fillRect(x, 10, 117, 172);
-    c.fillStyle = 'rgba(255,248,230,.55)'; c.fillRect(x, 10, 26 + rng() * 26, 172);
-    c.fillStyle = '#3a302a';
-    for (let k = 1; k < 3; k++) c.fillRect(x + k * 39 - 1, 10, 3, 172);
-    c.fillRect(x, 94, 117, 4);
-  }
-}, false);
-
-const SIGNS: [string, string, string, string][] = [
-  ['青葉商店', 'AOBA STORE', '#c8201c', '#fff4e2'], ['らーめん', 'RAMEN', '#f0e6cf', '#b3150f'], ['酒', 'SAKE', '#17335f', '#ffffff'],
-  ['自動車整備', 'GARAGE', '#f2b417', '#151515'], ['喫茶 峠', 'CAFE TOUGE', '#2c5a3a', '#f7efdc'], ['釣具', 'FISHING', '#1c6fa8', '#ffffff'],
-];
-const signSheet = () => paint(1024, 1152, c => SIGNS.forEach(([jp, en, ground, ink], i) => {
-  c.fillStyle = ground; c.fillRect(0, i * 192, 1024, 192);
-  c.strokeStyle = ink; c.lineWidth = 7; c.strokeRect(12, i * 192 + 12, 1000, 168);
-  c.fillStyle = ink; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = '900 116px "Hiragino Sans","Noto Sans JP",sans-serif'; c.fillText(jp, 400, i * 192 + 100, 700);
-  c.font = 'italic 800 44px Rajdhani,Arial,sans-serif'; c.fillText(en, 880, i * 192 + 100, 220);
-}), false);
-
-interface House { x: number; z: number; yaw: number; w: number; d: number; shop: number; style: number }
-
-function settle(): House[] {
-  const rng = dice(5150), out: House[] = [];
-  const free = (x: number, z: number, r: number) => out.every(h => Math.hypot(h.x - x, h.z - z) > r);
-  // The main street: houses shoulder to shoulder, shops nearest the middle.
-  const from = frames.findIndex(f => Math.hypot(f.pos.x - 446, f.pos.z - 1088) < 6) * step - 40;
-  for (const side of [1, -1]) for (let along = from + (side > 0 ? 0 : 8); along < from + 390; along += 15.5 + rng() * 5) {
-    const w = 9.5 + rng() * 3.2, d = 7.4 + rng() * 1.6, p = beside(along, side * (HALF + 5.4 + d / 2 + rng() * 2.6));
-    if (roadEdge(p.x, p.z) < d / 2 + 1.5 || !free(p.x, p.z, 13)) continue;
-    const middle = Math.abs(along - from - 190) < 105;
-    out.push({ x: p.x, z: p.z, yaw: p.yaw - side * Math.PI / 2, w, d, shop: middle && rng() < .72 ? out.length % SIGNS.length : -1, style: rng() });
-  }
-  // A second row behind it, and farms out on the plain.
-  for (let i = 0; i < 26; i++) {
-    const p = beside(from + rng() * 390, (rng() < .5 ? 1 : -1) * (HALF + 30 + rng() * 34));
-    if (roadEdge(p.x, p.z) > 14 && free(p.x, p.z, 16)) out.push({ x: p.x, z: p.z, yaw: rng() * 6.283, w: 9 + rng() * 3, d: 7.5 + rng(), shop: -1, style: rng() });
-  }
-  for (const [along, offset] of [[150, 46], [262, -38], [330, 30], [395, -56], [5160, 34], [5260, -42], [5390, 48], [5520, -36], [5610, 58], [4210, 22], [3020, -24], [3380, 26]]) {
-    const p = beside(along, offset);
-    out.push({ x: p.x, z: p.z, yaw: p.yaw - Math.sign(offset) * Math.PI / 2 + (rng() - .5) * .3, w: 11 + rng() * 3, d: 8 + rng(), shop: -1, style: rng() });
-  }
-  return out;
-}
 
 /** Everything people have put beside the road. */
 export class Roadside {
   readonly group = new THREE.Group();
   readonly posts: Post[] = [];
   readonly people: Spectator[] = [];
-  private readonly houses = settle();
-  private readonly glass: THREE.MeshStandardMaterial;
+  private readonly village = new Village();
   private readonly lamps: THREE.MeshStandardMaterial;
-  private readonly boards: THREE.MeshStandardMaterial;
+  /** Spots for garden shrubs round the houses. */
+  readonly gardens = this.village.gardens;
 
   constructor() {
     this.group.name = 'roadside';
-    const map = windows();
-    this.glass = outdoors(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, color: 0x5a5a5a, roughness: .22 }), 'plain');
+    this.group.add(this.village.group);
+    this.posts.push(...this.village.posts);
     this.lamps = outdoors(new THREE.MeshStandardMaterial({ color: 0xffc27a, emissive: 0xffa04a, roughness: .5 }), 'plain');
-    const signs = signSheet();
-    this.boards = outdoors(new THREE.MeshStandardMaterial({ map: signs, emissiveMap: signs, emissive: 0xffffff, roughness: .55 }), 'plain');
-    this.village();
     this.power();
     this.guard();
     this.flags();
     this.arrows();
+    this.signs();
     this.crowds();
   }
 
   /** Keep trees off roofs, yards and wires. */
-  readonly keepClear = (x: number, z: number): boolean => this.houses.some(h => (h.x - x) ** 2 + (h.z - z) ** 2 < 150);
+  readonly keepClear = (x: number, z: number): boolean => houses.some(h => (h.x - x) ** 2 + (h.z - z) ** 2 < 150);
 
   /** Lamps and windows come up as the light goes. */
   light(dark: number): void {
-    this.glass.emissiveIntensity = .05 + 1.5 * dark;
+    this.village.light(dark);
     this.lamps.emissiveIntensity = 7 * dark;
-    this.boards.emissiveIntensity = .05 + 1.1 * dark;
   }
 
-  private village(): void {
-    const timber = new Faces(), render = new Faces(), roof = new Faces(), glass = new Faces(), board = new Faces(), rng = dice(81);
-    const wood = [new THREE.Color(.150, .080, .042), new THREE.Color(.235, .130, .066), new THREE.Color(.075, .050, .038), new THREE.Color(.30, .195, .115)];
-    const plaster = [new THREE.Color(.72, .62, .46), new THREE.Color(.80, .74, .62), new THREE.Color(.56, .43, .28)];
-    const slate = [new THREE.Color(.105, .115, .135), new THREE.Color(.085, .095, .110), new THREE.Color(.260, .085, .045), new THREE.Color(.060, .130, .150)];
-    const white = new THREE.Color(1, 1, 1);
-    for (const h of this.houses) {
-      const sin = Math.sin(h.yaw), cos = Math.cos(h.yaw);
-      let base = Infinity;
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) base = Math.min(base, islandHeight(h.x + cos * sx * h.w / 2 + sin * sz * h.d / 2, h.z - sin * sx * h.w / 2 + cos * sz * h.d / 2));
-      const top = islandHeight(h.x, h.z), floor = Math.max(top, base + .1) + .25;
-      // Local axes: x along the front, z out of the front door.
-      const at = (x: number, y: number, z: number) => new THREE.Vector3(h.x + cos * x + sin * z, floor + y, h.z - sin * x + cos * z);
-      const block = (f: Faces, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, tint: THREE.Color, scale = 2.4) => {
-        f.quad([at(x0, y0, z1), at(x1, y0, z1), at(x1, y1, z1), at(x0, y1, z1)], (x1 - x0) / scale, (y1 - y0) / scale, tint);
-        f.quad([at(x1, y0, z0), at(x0, y0, z0), at(x0, y1, z0), at(x1, y1, z0)], (x1 - x0) / scale, (y1 - y0) / scale, tint);
-        f.quad([at(x1, y0, z1), at(x1, y0, z0), at(x1, y1, z0), at(x1, y1, z1)], (z1 - z0) / scale, (y1 - y0) / scale, tint);
-        f.quad([at(x0, y0, z0), at(x0, y0, z1), at(x0, y1, z1), at(x0, y1, z0)], (z1 - z0) / scale, (y1 - y0) / scale, tint);
-        f.quad([at(x0, y1, z1), at(x1, y1, z1), at(x1, y1, z0), at(x0, y1, z0)], (x1 - x0) / scale, (z1 - z0) / scale, tint);
-      };
-      const slab = (x0: number, x1: number, zEave: number, yEave: number, zRidge: number, yRidge: number, inset: number, tint: THREE.Color) => {
-        const p = [at(x0, yEave, zEave), at(x1, yEave, zEave), at(x1 - inset, yRidge, zRidge), at(x0 + inset, yRidge, zRidge)];
-        const run = Math.hypot(zEave - zRidge, yRidge - yEave) / 2.4;
-        roof.quad(zEave > zRidge ? p : [p[1], p[0], p[3], p[2]], (x1 - x0) / 2.4, run, tint);
-      };
-      const body = wood[Math.floor(h.style * 4)], wall = plaster[Math.floor(rng() * 3)], tile = slate[Math.floor(rng() * 4)], trim = wood[2];
-      const X = h.w / 2, Z = h.d / 2, low = 2.9, tall = h.style > .18 ? 5.5 : 3.1;
-      block(timber, -X - .2, X + .2, -2.6, 0, -Z - .2, Z + .2, new THREE.Color(.19, .18, .17), 6);
-      const plain = h.shop < 0;
-      block(plain ? render : timber, -X, X, 0, low, -Z, Z, plain ? wall : body);
-      // Rendered houses stand in a timber skirt with dark corner posts.
-      if (plain) {
-        block(timber, -X - .03, X + .03, 0, .62, -Z - .03, Z + .03, body);
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) block(timber, sx * X - .09, sx * X + .09, 0, low, sz * Z - .09, sz * Z + .09, trim);
-        block(timber, -X - .02, X + .02, low - .22, low, -Z - .02, Z + .02, trim);
-      }
-      if (tall > 4) {
-        const pale = h.style > .55 || (plain && h.style > .3);
-        block(pale ? render : timber, -X + .5, X - .5, low, tall, -Z + .5, Z - .7, pale ? wall : body);
-        // A skirt roof between the floors.
-        slab(-X - .7, X + .7, Z + 1.0, low - .12, Z - .7, low + .62, .3, tile);
-        slab(-X - .7, X + .7, -Z - .9, low - .12, -Z + .5, low + .55, .3, tile);
-      }
-      const e = tall > 4 ? { x: X + .25, z: Z + .15 } : { x: X + .8, z: Z + .8 }, ridge = tall + 1.15 + h.d * .16, hip = h.style > .5 ? h.w * .26 : .0;
-      slab(-e.x, e.x, e.z, tall - .12, 0, ridge, hip, tile);
-      slab(-e.x, e.x, -e.z, tall - .12, 0, ridge, hip, tile);
-      for (const s of [-1, 1]) {
-        const a = at(s * e.x, tall - .12, s * e.z), b = at(s * e.x, tall - .12, -s * e.z), c = at(s * (e.x - hip), ridge, 0);
-        (hip ? roof : timber).quad([a, b, c, c.clone()], h.d / 2.4, 1.2, hip ? tile : body);
-      }
-      block(roof, -e.x + hip, e.x - hip, ridge - .08, ridge + .14, -.16, .16, trim);
-      // Eaves seen from below.
-      timber.quad([at(-e.x, tall - .14, -e.z), at(e.x, tall - .14, -e.z), at(e.x, tall - .14, e.z), at(-e.x, tall - .14, e.z)], h.w / 2.4, h.d / 2.4, trim);
-      const pane = (x: number, y: number, z: number, w: number, high: number, side: number) => {
-        const p = side === 0 ? [at(x - w / 2, y, z), at(x + w / 2, y, z), at(x + w / 2, y + high, z), at(x - w / 2, y + high, z)]
-          : [at(x, y, z + side * w / 2), at(x, y, z - side * w / 2), at(x, y + high, z - side * w / 2), at(x, y + high, z + side * w / 2)];
-        const level = rng() < .72 ? .55 + rng() * .5 : .10;
-        glass.quad(p, 1, 1, new THREE.Color(level, level, level));
-      };
-      if (h.shop >= 0) {
-        pane(-X * .42, .25, Z + .03, X * .9, 2.0, 0); pane(X * .5, .25, Z + .03, X * .8, 2.0, 0);
-        const y0 = low + .72, y1 = y0 + 1.02, w = Math.min(X - .7, 3.6), v0 = 1 - (h.shop + 1) / SIGNS.length;
-        const start = board.uv.length;
-        board.quad([at(-w, y0, Z + .12), at(w, y0, Z + .12), at(w, y1, Z + .12), at(-w, y1, Z + .12)], 1, 1 / SIGNS.length, white);
-        for (let i = start + 1; i < board.uv.length; i += 2) board.uv[i] += v0;
-      } else {
-        pane(-X * .48, .75, Z + .07, 2.5, 1.45, 0); pane(X * .45, .1, Z + .07, 1.9, 2.1, 0);
-      }
-      if (tall > 4) for (const x of [-X * .52, X * .06, X * .60]) if (!(h.shop >= 0 && Math.abs(x) < X)) pane(x, low + .85, Z - .67, 1.9, 1.25, 0);
-      for (const s of [-1, 1]) { pane(s * (X + .07), .8, .2, 2.2, 1.35, s); if (tall > 4) pane(s * (X - .47), low + .85, -.4, 2.0, 1.2, s); }
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-        const c = at(sx * (X - 1), 0, sz * (Z - 1));
-        this.posts.push({ x: c.x, z: c.z, r: 1.35 });
-      }
-      for (let k = -1; k <= 1; k++) for (const sz of [-1, 1]) { const c = at(k * (X - 2), 0, sz * (Z - 1)); this.posts.push({ x: c.x, z: c.z, r: 1.35 }); }
-    }
-    const grain = planks(), shingle = tiles();
-    this.group.add(
-      timber.mesh(outdoors(new THREE.MeshStandardMaterial({ map: grain, vertexColors: true, roughness: .88 }), 'plain')),
-      render.mesh(outdoors(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .93 }), 'plain')),
-      roof.mesh(outdoors(new THREE.MeshStandardMaterial({ map: shingle, vertexColors: true, roughness: .62, side: THREE.DoubleSide }), 'plain')),
-      glass.mesh(this.glass), board.mesh(this.boards));
-    this.glass.vertexColors = true;
-    // Lit windows differ from house to house.
-    const first = this.glass.onBeforeCompile;
-    this.glass.onBeforeCompile = (shader, renderer) => {
-      first(shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;');
-    };
-    this.glass.customProgramCacheKey = () => 'island-glass';
-  }
-
-  /** Poles and sagging wires along one side, with a lamp on every second pole in the village. */
+  /**
+   * Concrete poles and sagging wires along one side: steel cross-arms with white insulators,
+   * a transformer on every third, telephone cables lower down, and lamps in the village.
+   */
   private power(): void {
-    const solid: THREE.BufferGeometry[] = [], glow: THREE.BufferGeometry[] = [], wire: number[] = [];
-    const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number, sides = 6) => {
-      const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r * .8, r, d.length(), sides);
-      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
-      solid.push(g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
-    };
+    const solid = new Faces(), glow: THREE.BufferGeometry[] = [], wire: number[] = [];
+    const CONCRETE = tone(.40, .385, .35), ARM = tone(.34, .35, .35), CHINA = tone(.78, .77, .72), CAN = tone(.44, .45, .44), BLACK = tone(.028, .028, .030), BAND = tone(.22, .22, .21);
     let before: THREE.Vector3[] | undefined, n = 0;
     for (let along = 240; along < length - 40; along += 37) {
       // The line changes sides rather than run through a bend's inside, and leaves out the earth road.
       const offset = HALF + 3.1, p = beside(along, offset);
-      if (along > 4040 && along < 4900 || Math.abs(p.y - p.road) > 4.5 || this.houses.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 6)) { before = undefined; continue; }
-      const foot = new THREE.Vector3(p.x, p.y - .5, p.z), head = foot.clone().setY(p.y + 8.9), across = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
-      rod(foot, head, .16, 8);
+      if (along > 4040 && along < 4900 || Math.abs(p.y - p.road) > 4.5 || houses.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 6)) { before = undefined; continue; }
+      const across = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), ahead = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+      /** A spot on the pole: height, sideways towards the verge, and along the road. */
+      const at = (y: number, side = 0, on = 0) => new THREE.Vector3(p.x, p.y + y, p.z).addScaledVector(across, side).addScaledVector(ahead, on);
+      const bar = (a: THREE.Vector3, b: THREE.Vector3, wide: number, tint = ARM) => solid.tube([a, b], wide, tint, 4);
+      const town = houses.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 26);
+      solid.tube([at(-.6), at(2.5), at(5.8), at(9.1)], [.185, .168, .145, .118], CONCRETE, 10);
+      solid.tube([at(9.1), at(9.16)], [.118, .01], CONCRETE, 10);
+      for (const y of [4.9, 5.75, 6.5, 7.3]) solid.tube([at(y), at(y + .07)], .172 - y * .0045, BAND, 10);
+      // Step bolts up both sides, and a cable pipe strapped to the back.
+      for (let y = 2.3, k = 0; y < 8; y += .45, k++) bar(at(y, k % 2 ? .12 : -.12), at(y + .02, k % 2 ? .31 : -.31), .011, BAND);
+      solid.tube([at(-.3, .06, .20), at(6.6, .05, .17)], .035, CAN, 5);
+      // The guard that keeps posters off, in hazard stripes where people live.
+      if (town) for (let k = 0; k < 6; k++) solid.tube([at(.55 + k * .2), at(.75 + k * .2)], .19, k % 2 ? BLACK : tone(.72, .44, .02), 10);
       const ends: THREE.Vector3[] = [];
-      for (const [down, half] of [[.35, 1.05], [1.15, .8]]) {
-        const c = head.clone(); c.y -= down;
-        rod(c.clone().addScaledVector(across, -half), c.clone().addScaledVector(across, half), .055, 4);
-        for (const s of [-1, 1]) {
-          const e = c.clone().addScaledVector(across, s * half * .92);
-          solid.push(new THREE.CylinderGeometry(.05, .07, .22, 6).translate(e.x, e.y + .15, e.z));
-          ends.push(e.setY(e.y + .27));
+      for (const [y, half, count] of [[8.75, 1.05, 3], [7.75, .85, 2]] as const) {
+        bar(at(y, -half, .15), at(y, half, .15), .052); if (count > 2) bar(at(y, -half, -.15), at(y, half, -.15), .052);
+        for (const s of [-1, 1]) bar(at(y - .5, 0, .13), at(y, s * half * .62, .15), .022);
+        for (let k = 0; k < count; k++) {
+          const side = count > 2 ? [-.95, .42, .98][k] : [-.72, .76][k];
+          solid.tube([.03, .09, .13, .17, .21, .26, .29].map(h => at(y + h, side, .15)), [.030, .062, .036, .060, .034, .050, .020], CHINA, 7);
+          ends.push(at(y + .29, side, .15));
         }
       }
-      if (n % 3 === 1) solid.push(new THREE.CylinderGeometry(.27, .27, .85, 9).translate(p.x + across.x * .42, head.y - 2.1, p.z + across.z * .42));
-      if (n % 2 === 0 && this.houses.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 26)) {
-        const c = foot.clone().setY(p.y + 5.4), e = c.clone().addScaledVector(across, -1.7); e.y += .35;
-        rod(c, e, .045, 5);
-        glow.push(new THREE.BoxGeometry(.62, .10, .26).rotateY(p.yaw).translate(e.x, e.y - .06, e.z));
+      if (n % 3 === 1) {
+        // A pair of transformers on brackets, with their bushings and leads.
+        for (const s of [-1, 1]) {
+          solid.tube([[6.02, .20], [6.06, .255], [6.78, .255], [6.84, .27], [6.90, .20]].map(([y]) => at(y, s * .46)), [.20, .255, .255, .27, .20], CAN, 12);
+          for (const on of [-.12, .12]) { solid.tube([6.88, 6.95, 7.00, 7.06].map(y => at(y, s * .46, on)), [.045, .050, .030, .022], CHINA, 6); solid.tube([at(7.06, s * .46, on), at(7.42, s * .58, on * 1.4), at(7.78, s * .74, .15)], .012, BLACK, 3); }
+          bar(at(6.2, 0), at(6.2, s * .46), .035); bar(at(6.7, 0), at(6.7, s * .46), .035);
+        }
+      }
+      if (town && n % 2 === 0) {
+        solid.tube([at(5.35, -.12), at(5.72, -1.05), at(5.80, -1.72)], .030, CAN, 5);
+        const e = at(5.77, -1.86);
+        solid.tube([at(5.86, -1.55), at(5.86, -2.18)], [.10, .07], CAN, 6);
+        glow.push(new THREE.BoxGeometry(.52, .05, .18).rotateY(p.yaw).translate(e.x, e.y, e.z));
       }
       this.posts.push({ x: p.x, z: p.z, r: .2 });
+      // Telephone cables run lower, and thicker.
+      ends.push(at(5.62, .20), at(5.34, .19));
+      bar(at(5.62), at(5.62, .2), .02); bar(at(5.34), at(5.34, .2), .02);
       if (before) ends.forEach((b, i) => {
-        const a = before![i], S = 7;
+        const a = before![i], S = 8, phone = i > 4, T = phone ? (i === 5 ? .034 : .024) : .013, sag = phone ? .95 : .72;
         for (let k = 0; k < S; k++) {
-          const q = (t: number) => { const v = a.clone().lerp(b, t); v.y -= 4 * t * (1 - t) * .75; return v; };
-          const u = q(k / S), w = q((k + 1) / S), T = .017;
+          const q = (t: number) => { const w = a.clone().lerp(b, t); w.y -= 4 * t * (1 - t) * sag; return w; };
+          const u = q(k / S), w = q((k + 1) / S);
           for (const [dx, dy] of [[0, T], [T, 0]]) wire.push(u.x - dx, u.y - dy, u.z, w.x - dx, w.y - dy, w.z, w.x + dx, w.y + dy, w.z, u.x - dx, u.y - dy, u.z, w.x + dx, w.y + dy, w.z, u.x + dx, u.y + dy, u.z);
         }
       });
       before = ends;
       n++;
     }
-    const poles = new THREE.Mesh(mergeAll(solid)!, outdoors(new THREE.MeshStandardMaterial({ color: new THREE.Color(.235, .215, .19), roughness: .85 }), 'plain'));
-    poles.castShadow = poles.receiveShadow = true;
+    const poles = solid.mesh(outdoors(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72 }), 'plain'));
+    poles.layers.disable(1);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
     g.computeVertexNormals();
@@ -419,6 +234,61 @@ export class Roadside {
     this.group.add(faces.mesh(back), new THREE.Mesh(mergeAll(legs)!, outdoors(new THREE.MeshStandardMaterial({ color: 0x55585c, roughness: .6 }), 'plain')));
   }
 
+  /** Curve mirrors on the tightest bends, and the blue shields and speed signs of a country road. */
+  private signs(): void {
+    const ORANGE = tone(.78, .20, .012), GREY = tone(.40, .41, .41), posts = new Faces(), faces = new Faces(), glass: THREE.BufferGeometry[] = [];
+    const map = paint(1024, 512, c => {
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      // A shield for the island's own road, number 88.
+      const hex = (r: number) => { c.beginPath(); [[-1, 0], [-.58, -.86], [.58, -.86], [1, 0], [.58, .86], [-.58, .86]].forEach(([x, y], i) => i ? c.lineTo(256 + x * r, 226 + y * r) : c.moveTo(256 + x * r, 226 + y * r)); c.closePath(); };
+      c.fillStyle = '#f4f6f8'; c.fillRect(0, 0, 512, 512); c.fillStyle = '#1b5fae'; c.fillRect(0, 0, 512, 452); hex(244); c.fillStyle = '#f4f6f8'; c.fill(); hex(228); c.fillStyle = '#1b5fae'; c.fill();
+      c.fillStyle = '#f4f6f8'; c.font = '800 56px "Hiragino Sans","Noto Sans JP",sans-serif'; c.fillText('県 道', 256, 88); c.fillText('青 葉', 256, 366); c.font = '800 190px Arial,sans-serif'; c.fillText('88', 256, 232);
+      c.fillStyle = '#16181b'; c.font = '800 50px "Hiragino Sans","Noto Sans JP",sans-serif'; c.fillText('青葉島周遊線', 256, 482, 480);
+      c.fillStyle = '#c31a1c'; c.fillRect(512, 0, 512, 512); c.fillStyle = '#f4f6f8'; c.beginPath(); c.arc(768, 256, 186, 0, 6.3); c.fill();
+      c.fillStyle = '#123f93'; c.font = '800 226px Arial,sans-serif'; c.fillText('50', 768, 268);
+    }, false);
+    const disc = (centre: THREE.Vector3, across: THREE.Vector3, r: number, corners: number, u: number, v: number, ru: number, rv: number, start = 0) => {
+      const up = new THREE.Vector3(0, 1, 0), rim = (i: number) => start + i / corners * Math.PI * 2, tip = (i: number) => centre.clone().addScaledVector(across, Math.cos(rim(i)) * r).addScaledVector(up, Math.sin(rim(i)) * r);
+      for (let i = 0; i < corners; i++) {
+        const base = faces.position.length / 3;
+        for (const [q, x, y] of [[centre, u, v], [tip(i), u + Math.cos(rim(i)) * ru, v + Math.sin(rim(i)) * rv], [tip(i + 1), u + Math.cos(rim(i + 1)) * ru, v + Math.sin(rim(i + 1)) * rv]] as const) { faces.position.push(q.x, q.y, q.z); faces.uv.push(x, y); faces.color.push(1, 1, 1); }
+        faces.index.push(base, base + 1, base + 2);
+      }
+    };
+    for (const b of bends) {
+      const along = (b.from + b.to) / 2, side = -b.side;
+      if (b.radius > 74 || atStart(along)) continue;
+      const p = beside(along, side * (RAIL_AT + 1.7 + flareAt(along, side))), yaw = p.yaw + Math.PI + b.side * .30, y = Math.max(p.y, p.road - .6);
+      const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), across = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), at = (h: number, a = 0, d = 0) => new THREE.Vector3(p.x, y + h, p.z).addScaledVector(across, a).addScaledVector(dir, d);
+      posts.tube([at(-.6), at(1.2), at(3.25)], .046, ORANGE, 8);
+      // A convex mirror in an orange rim under a small visor.
+      const dome = new THREE.SphereGeometry(1.15, 24, 5, 0, Math.PI * 2, 0, .36).rotateX(Math.PI / 2).translate(0, 0, -1.15 * Math.cos(.36)).rotateY(yaw), c = at(2.75, 0, .09);
+      glass.push(dome.translate(c.x, c.y, c.z));
+      const ring = Array.from({ length: 19 }, (_, i) => c.clone().addScaledVector(across, Math.cos(i * Math.PI / 9) * .42).add(new THREE.Vector3(0, Math.sin(i * Math.PI / 9) * .42, 0)));
+      posts.tube(ring, .026, ORANGE, 5);
+      for (let i = 2; i < 7; i++) posts.quad([ring[i], ring[i + 1], ring[i + 1].clone().addScaledVector(dir, .20), ring[i].clone().addScaledVector(dir, .20)], 1, 1, ORANGE);
+      const back = Array.from({ length: 12 }, (_, i) => c.clone().addScaledVector(dir, -.03).addScaledVector(across, -Math.cos(i * Math.PI / 6) * .42).add(new THREE.Vector3(0, Math.sin(i * Math.PI / 6) * .42, 0)));
+      for (let i = 1; i < 11; i += 2) posts.quad([back[0], back[i], back[i + 1], back[Math.min(11, i + 2)]], 1, 1, ORANGE);
+      this.posts.push({ x: p.x, z: p.z, r: .12 });
+    }
+    for (let along = 420, n = 0; along < length - 200; along += 480, n++) {
+      // Left-hand traffic reads signs on its left.
+      const p = beside(along, RAIL_AT + 1.5 + flareAt(along, 1)), yaw = p.yaw + Math.PI, y = Math.max(p.y, p.road - .6);
+      if (houses.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 9)) continue;
+      const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), across = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), at = (h: number, a = 0, d = 0) => new THREE.Vector3(p.x, y + h, p.z).addScaledVector(across, a).addScaledVector(dir, d);
+      posts.tube([at(-.6), at(2.95)], .036, GREY, 8); posts.tube([at(2.95), at(2.97)], [.036, .005], GREY, 8);
+      if (n % 2) disc(at(2.55, 0, .05), across, .36, 28, .75, .5, .232, .464);
+      else {
+        disc(at(2.55, 0, .05), across, .44, 6, .25, 1 - 226 / 512, .5 * 244 / 512, 244 / 512);
+        faces.picture([at(1.86, -.42, .05), at(1.86, .42, .05), at(2.10, .42, .05), at(2.10, -.42, .05)], [0, 0, .5, 58 / 512], WHITE);
+      }
+      this.posts.push({ x: p.x, z: p.z, r: .12 });
+    }
+    const mirrors = new THREE.Mesh(mergeAll(glass)!, outdoors(new THREE.MeshStandardMaterial({ color: new THREE.Color(.86, .89, .92), metalness: 1, roughness: .05 }), 'plain'));
+    this.group.add(posts.mesh(outdoors(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, side: THREE.DoubleSide }), 'plain')), mirrors,
+      faces.mesh(outdoors(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: .08, roughness: .45, side: THREE.DoubleSide }), 'plain')));
+  }
+
   /** People at the start, on the outside of the good corners and in the village. */
   private crowds(): void {
     const rng = dice(616);
@@ -430,7 +300,7 @@ export class Roadside {
     const group = (along: number, offset: number, n: number) => {
       for (let i = 0; i < n; i++) {
         const p = beside(along + (rng() - .5) * n * .9, offset + Math.sign(offset) * rng() * 2.6);
-        if (Math.abs(p.y - p.road) > 5 || this.houses.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 6.6)) continue;
+        if (Math.abs(p.y - p.road) > 5 || houses.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 6.6)) continue;
         this.people.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw - Math.sign(offset) * Math.PI / 2 + (rng() - .5) * .8, mood: .4 + rng() * .5 });
       }
     };

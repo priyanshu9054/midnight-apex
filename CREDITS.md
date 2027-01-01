@@ -66,9 +66,11 @@ rebadge the cars before publishing the game.**
 
 - `public/models/crowd.glb`: spectators and starter, built in Blender by
   `art/scripts/build_crowd.py`
+- `public/models/garage.glb` and `public/textures/`: the underground garage, its
+  concrete and its baked light, built in Blender by `art/scripts/build_garage.py`
 - `public/models/car.glb`: the earlier hand-built coupe
   (`art/scripts/build_car.py`), now only a stand-in if the R34 fails to load
-- buildings, signs, billboards, graffiti, road, sky and effects: generated in
+- buildings, houses, trees, signs, billboards, graffiti, road, sky and effects: generated in
   code (`src/world/`, `src/car/`); every business name on them is invented
 - `public/draco/`: three.js's own Draco decoder (MIT)
 
@@ -85,3 +87,7 @@ shipped model.
 The photographs there are third-party images of a real production car, used only
 to inform the proportions and mood of an original design. They are never
 shipped, redistributed or reproduced.
+
+Photographs on Wikimedia Commons of Japanese zelkova and cedar trees, the post town
+of Narai, power poles and road mirrors were looked at to get shapes and proportions
+right. None of them is copied, traced or included.

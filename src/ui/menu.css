@@ -80,7 +80,33 @@
 }
 #menu.naming .driver button:hover, #menu.naming .driver button:focus-visible { background: #fff; outline: none; }
 #menu.naming .tracks .track img { filter: brightness(.22) saturate(.6); }
-#menu.naming .about, #menu.naming footer { opacity: 0; }
+#menu.naming .about, #menu.naming footer, #menu.naming .level { opacity: 0; }
+#menu.naming .level { pointer-events: none; }
+
+/* How good the rivals are, under the prompt on the right. */
+#menu .level {
+  position: absolute;
+  z-index: 3;
+  top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.5em);
+  right: var(--edge);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: .3em .8em;
+  border: 0;
+  text-transform: uppercase;
+  text-shadow: 0 1px 6px #000c;
+  transition: opacity .3s;
+}
+#menu .level legend { float: left; font-size: 1.1em; color: #cfdbee; }
+#menu .level div { display: flex; gap: 3px; transform: skewX(-8deg); }
+#menu .level label { position: relative; cursor: pointer; }
+#menu .level input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+#menu .level label span { display: block; padding: .34em 1em .38em; background: #030810c9; color: #dce6f5; font-size: 1.1em; transition: background .2s, color .2s; }
+#menu .level label:hover span { background: #12374be6; }
+#menu .level input:checked + span { background: #41dfff; color: #04121b; text-shadow: none; }
+#menu .level input:focus-visible + span { box-shadow: 0 0 0 2px #05060d, 0 0 0 4px #fff; }
+#menu .level p { grid-column: 1 / -1; justify-self: end; color: #dce6f5; text-transform: none; }
 
 #menu .tracks {
   position: absolute;
@@ -209,10 +235,14 @@
 #menu.chosen .track.off { flex-grow: 0; }
 #menu.chosen .tracks { gap: 0; }
 #menu.chosen .track .about { left: calc(1.56 * var(--lean) + var(--edge)); }
-#menu.chosen header p, #menu.chosen .driver, #menu.chosen footer, #menu.chosen .track.off .about, #menu.chosen .go { opacity: 0; }
+#menu.chosen header p, #menu.chosen .level, #menu.chosen .driver, #menu.chosen footer, #menu.chosen .track.off .about, #menu.chosen .go { opacity: 0; }
 #menu.chosen .loading { opacity: 1; }
 
-@media (hover: none) { #menu footer { display: none; } #menu .go kbd { display: none; } }
+@media (hover: none) {
+  #menu footer, #menu .go kbd { display: none; }
+  /* Big enough for a thumb. */
+  #menu .level label span { padding: .72em 1.15em .76em; }
+}
 
 /* Tall screens stack the tracks. */
 @media (max-aspect-ratio: 1/1) {
@@ -239,11 +269,15 @@
 @media (max-width: 760px) {
   #menu .driver { top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.4em); left: var(--edge); transform: none; }
   #menu.naming .driver { top: 30%; left: 50%; transform: translateX(-50%); }
+  #menu .level { top: calc(max(var(--edge), env(safe-area-inset-top)) + 5.6em); left: var(--edge); right: auto; }
+  #menu .level p { justify-self: start; }
 }
 @media (max-height: 430px) {
   #menu.naming .driver { top: 24%; }
   #menu .mood, #menu .go { display: none; }
   #menu header { padding-bottom: 2em; }
+  #menu .level p { display: none; }
+  #menu .level { top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.1em); }
 }
 @media (prefers-reduced-motion: reduce) {
   #menu, #menu * , #menu *::before { transition: none !important; }

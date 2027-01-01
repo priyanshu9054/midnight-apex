@@ -43,6 +43,8 @@ export interface HudState {
   drift: { score: number; combo: number; side: number; angle: number; ends: number; end: 'banked' | 'lost'; won: number };
   timeSeconds: number;
   race?: RaceView;
+  /** How good the rivals are, in a word. */
+  rivals: string;
   /** Which map this is, and what it is like out there. */
   place: { title: string; local: string; sky: string; surface?: string; other: string;
     /** Named part of the track the player is in. */ sector?: string; /** The weather can be changed. */ weather?: boolean; /** Free drive takes the place of the sprint. */ roams?: boolean };
@@ -342,13 +344,13 @@ export class HUD {
     this.write('local', s.place.local);
     this.write('other', s.place.other);
     this.write('card-kind', stage ? 'Stage' : race.mode === 'circuit' ? 'Circuit' : 'Sprint');
-    this.write('card-line', `${stage ? `${(race.remaining / 1000).toFixed(1)} km` : race.mode === 'circuit' ? `${race.laps} laps` : 'One way'}  ·  ${race.racers.length} drivers  ·  ${s.place.sky}`);
+    this.write('card-line', `${stage ? `${(race.remaining / 1000).toFixed(1)} km` : race.mode === 'circuit' ? `${race.laps} laps` : 'One way'}  ·  ${race.racers.length} drivers  ·  ${s.rivals}  ·  ${s.place.sky}`);
     this.callOut(race);
     this.announce(s, race);
     this.write('switch', race.mode !== 'circuit' ? 'Circuit' : s.place.roams ? 'Free drive' : 'Sprint');
     const position = race.racers.findIndex(driver => driver.player) + 1;
     if (results) {
-      this.showResults(race, position);
+      this.showResults(race, position, s.rivals);
       return;
     }
     this.write('position', String(position));
@@ -426,7 +428,7 @@ export class HUD {
     });
   }
 
-  private showResults(race: RaceView, position: number) {
+  private showResults(race: RaceView, position: number, rivals: string) {
     const key = JSON.stringify([race.mode, race.racers.map(r => [r.name, r.finish, r.times])]);
     if (key === this.resultsKey) {
       // Rivals still on the road keep moving. Update the gap column between arrivals.
@@ -456,7 +458,7 @@ export class HUD {
     this.get('head').replaceChildren(head);
     const best = Math.min(...race.racers.flatMap(r => r.times));
     const mine = race.racers.find(r => r.player)!.times;
-    this.write('facts', [`Top speed ${this.top} km/h`, laps ? `Best lap ${formatTime(Math.min(...mine))}` : '', `Drift ${Math.round(this.drifted)}`].filter(Boolean).join('   ·   '));
+    this.write('facts', [`${rivals} rivals`, `Top speed ${this.top} km/h`, laps ? `Best lap ${formatTime(Math.min(...mine))}` : '', `Drift ${Math.round(this.drifted)}`].filter(Boolean).join('   ·   '));
     const rows = race.racers.map((driver, i) => {
       const row = document.createElement('tr');
       row.classList.toggle('player', driver.player);

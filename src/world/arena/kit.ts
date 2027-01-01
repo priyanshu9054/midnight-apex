@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../../util/math';
 import { mergeAll } from '../roadkit';
+import { HALL_GLSL, hallUniforms } from './hall';
 import { arenaHeight } from './layout';
 
 /** The two colours the arena is lit in. Lamps show them pure; the light they throw is a little paler. */
@@ -67,7 +68,7 @@ export class Lamps {
   /** Let a material see the lamps. `extra` goes in after them, for whatever else it does. */
   light<M extends THREE.Material>(material: M, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void, id = 'plain'): M {
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, this.uniforms);
+      Object.assign(shader.uniforms, this.uniforms, hallUniforms);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
         varying vec3 vLampAt; varying vec3 vLampN;`).replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 lampAt = vec4(transformed, 1.); vec3 lampN = objectNormal;
@@ -77,13 +78,17 @@ export class Lamps {
         vLampAt = (modelMatrix * lampAt).xyz; vLampN = mat3(modelMatrix) * lampN;`);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform sampler2D uLampLow, uLampHigh; uniform vec4 uLampBox; varying vec3 vLampAt; varying vec3 vLampN;
+        ${HALL_GLSL}
         vec3 lampLight(vec3 at, vec3 n) {
           // An upright face is lit by what falls on the ground in front of it, less so the higher it goes.
           vec2 uv = (at.xz + n.xz * 2.4 - uLampBox.xy) * uLampBox.zw;
           vec3 light = mix(texture2D(uLampLow, uv).rgb, texture2D(uLampHigh, uv).rgb, smoothstep(${(UPPER - .6).toFixed(1)}, ${(UPPER + .6).toFixed(1)}, at.y));
           float up = clamp(n.y, -1., 1.);
           float facing = up > 0. ? mix(.52, 1., up) : mix(.52, .16, -up);
-          return light * facing;
+          light *= facing;
+          float inside = hallShare(at);
+          if (inside > 0.) light = mix(light, hallLight(at, n), inside);
+          return light;
         }`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.indirectDiffuse += lampLight(vLampAt, normalize(vLampN)) * diffuseColor.rgb;`);
       extra?.(shader);

@@ -1,3 +1,4 @@
+import { graffitiSheet } from '../shopGlass';
 import * as THREE from 'three';
 import { clamp, lerp } from '../../util/math';
 import { mergeAll, roadGrit, wetRoad } from '../roadkit';
@@ -191,8 +192,9 @@ export function wetness(road: THREE.BufferGeometry) {
 export function barrierMaterial(lamps: Lamps): THREE.MeshStandardMaterial {
   return lamps.light(new THREE.MeshStandardMaterial({ color: 0x7d8087, roughness: .74, envMapIntensity: .5 }), shader => {
     shader.uniforms.uClouds = { value: clouds() };
+    shader.uniforms.uTags = { value: graffitiSheet() };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRun;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRun = uv;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uClouds; varying vec2 vRun;')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uClouds, uTags; varying vec2 vRun;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         float stain = texture2D(uClouds, vec2(vRun.x * .05, vRun.y * .22)).r, streak = texture2D(uClouds, vec2(vRun.x * .6, vRun.y * .05)).r;
         diffuseColor.rgb *= (.42 + .7 * stain) * (.72 + .5 * streak) * mix(.45, 1., smoothstep(.02, .4, vRun.y));
@@ -200,6 +202,15 @@ export function barrierMaterial(lamps: Lamps): THREE.MeshStandardMaterial {
         float joint = abs(fract(vRun.x / 4.) - .5) * 4.;
         diffuseColor.rgb *= mix(.35, 1., smoothstep(.0, .05, 2. - joint));
         float scuff = smoothstep(.56, .72, texture2D(uClouds, vec2(vRun.x * .021, vRun.y * .9 + .2)).r) * smoothstep(.2, .35, vRun.y) * (1. - smoothstep(.62, .85, vRun.y));
+        // In the garage somebody has painted most of them, a length at a time.
+        float inHall = hallShare(vLampAt), length_ = floor(vRun.x / 4. + .5), lot = fract(sin(length_ * 78.233) * 43758.5);
+        if (inHall > 0. && lot > .22 && vRun.y > .03) {
+          float pick = mod(length_ * 3. + floor(lot * 2.3), 8.); vec2 at = vec2(fract(vRun.x / 4. + .5), clamp(vRun.y / 1.16, 0., 1.));
+          // Seen from the road, the writing runs the same way on both sides.
+          vec2 p = hallPlace(vLampAt.xz); if (p.x < 0.) at.x = 1. - at.x;
+          vec3 tag = textureGrad(uTags, vec2((mod(pick, 2.) + .01 + at.x * .98) * .5, 1. - (floor(pick * .5) + 1. - at.y * .985) * .25), dFdx(vRun / vec2(8., 4.6)), dFdy(vRun / vec2(8., 4.6))).rgb;
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(dot(tag, vec3(.3, .55, .15))), tag, .86) * (.30 + .75 * stain) * (.55 + .6 * streak), inHall * (1. - .8 * smoothstep(.60, .72, streak * .5 + stain * .5)));
+        }
         diffuseColor.rgb *= 1. - .7 * scuff;`);
   }, 'barrier');
 }

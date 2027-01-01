@@ -3,6 +3,8 @@ import type { CarPhysics } from '../../car/CarPhysics';
 import type { Spectator } from '../Crowd';
 import { modelFleet, type ParkingSpot } from '../parked';
 import { Kit, Lamps, NIGHT } from './kit';
+import { loadHall, type Hall } from './garage';
+import { indoors } from './hall';
 import { buildGround, buildSkyline, buildWater, SHORE } from './harbor';
 import { buildLandmarks } from './landmarks';
 import { Glows, NearLights } from './lights';
@@ -41,12 +43,12 @@ export function buildArena() {
   group.updateMatrixWorld(true);
   group.traverse(o => { if (o !== road.wet.mirror && !(o as THREE.Light).isLight && o.parent?.name !== 'near_lights') o.matrixAutoUpdate = false; });
 
-  let fleet: Awaited<ReturnType<typeof modelFleet>> | undefined;
+  let fleet: Awaited<ReturnType<typeof modelFleet>> | undefined, hall: Hall | undefined;
   return {
     group, circuit, collision: circuit.collision, spawn: circuit.spawn, length: circuit.length, people,
     stats: { barrierSegments: circuit.collision.count, lamps: lamps.list.length, boards: landmarks.boards, containers: stacks.count, loose: loose.count, people: people.length, cars: cars.length },
     /** What falls on the crowd: warm lamps from above, a little back from the ground. */
-    lamplight: { sky: new THREE.Color(1.15, .72, .38), ground: new THREE.Color(.30, .24, .24) },
+    lamplight: { sky: new THREE.Color(.62, .38, .20), ground: new THREE.Color(.07, .08, .14) },
     /** For the map of the whole track. */
     chart: {
       land: [...SHORE, [-900, 1100], [-900, -900]] as [number, number][],
@@ -63,16 +65,18 @@ export function buildArena() {
     },
     /** Places to record what the surroundings look like, for reflections. */
     vantage: [57, 150, 280, 440, 600, 760, 900, 1120, 1400, 1781, 2100, 2420, 2700, 2900].map(d => { const p = spot(sectionAt(d), 0); return new THREE.Vector3(p.x, p.y + 1.6, p.z); }),
+    async loadHall(): Promise<void> { hall = await loadHall(); hero.add(hall.group); hall.group.updateMatrixWorld(true); },
     async loadFleet(): Promise<void> { fleet = await modelFleet(cars); hero.add(fleet.group); },
     setMirror(width: number): void { if (width > 0) road.wet.mirror.getRenderTarget().setSize(width, Math.round(width * .5625)); },
     updateStreet(position: THREE.Vector3, reflections: boolean): void {
       fleet?.update(position);
       road.wet.mirror.visible = reflections;
       road.wet.level(position.y);
-      near.update(position);
+      near.update(position, indoors(position.x, position.z));
     },
     update(dt: number, racers: readonly CarPhysics[], eye: THREE.Vector3): void {
       water.time.value += dt;
+      hall?.update(racers[0], 60);
       if (dt > 0) loose.update(dt, racers, eye);
     },
   };

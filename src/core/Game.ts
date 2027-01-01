@@ -6,6 +6,7 @@ import { Particles } from '../world/Particles';
 import { RivalVisual } from '../car/RivalVisual';
 import { CarEffects } from '../car/CarEffects';
 import { SPECS } from '../car/specs';
+import { recallLevel } from './level';
 import { lineup, type Racer } from './roster';
 import { eyesOf } from '../car/garage';
 import type { CarId, CarLook } from '../car/CarModel';
@@ -97,6 +98,8 @@ export class Game {
 
   private throttleHeld = false;
   private particles?: Particles;
+  /** How good the rivals are, as picked on the start screen. */
+  private readonly level = recallLevel();
   private finishTime = 0;
   private accumulator = 0;
   private lastTime = 0;
@@ -116,7 +119,7 @@ export class Game {
     private readonly audio = new MotorAudio(), driver = '') {
     this.core = container instanceof RendererCore ? container : new RendererCore(container);
     this.physics = new CarPhysics(SPECS[mine.car]);
-    this.field = lineup(mine.car, driver);
+    this.field = lineup(mine.car, driver, Math.random, this.level);
     this.glows = this.field.map((r,i) => new THREE.Color(i ? r.underglow ?? 0 : 0x1a52ff));
     this.hud = new HUD(SPECS[mine.car]);
     this.input = new Input();
@@ -173,7 +176,8 @@ export class Game {
       this.scene.add(this.sprintFinish);
       this.snapRivals();
       if (arena) void crowd.then(() => this.grid!.lamplight(arena.lamplight.sky, arena.lamplight.ground));
-      await Promise.all([crowd, (district ?? arena)?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error))]);
+      await Promise.all([crowd, (district ?? arena)?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error)),
+        arena?.loadHall().catch(error => console.error('[garage] could not be loaded', error))]);
     }
     this.chart = arena?.chart ?? (district ? { places: [{ name: 'Boulevard', x: 0, z: 0 }, { name: 'Port road', x: 122, z: 0 }] } : undefined);
     this.particles = new Particles(this.scene);
@@ -389,6 +393,7 @@ export class Game {
       },
       timeSeconds: this.sessionTime,
       race: this.race?.view(),
+      rivals: this.level.title,
       place: this.island
         ? { ...this.place, sky: this.island.air.name, surface: this.island.circuit.surface(this.physics.x, this.physics.z), weather: true, roams: true }
         : this.arena ? { ...this.place, sky: 'Wet', sector: this.race!.onBranch ? 'Warehouse Shortcut' : this.arena.circuit.surface(this.race!.along), roams: true }

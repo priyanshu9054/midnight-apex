@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { air } from './air';
-import { dice } from './flora';
+import { dice } from './dice';
 
 /** Falling rain: streaks in a box that travels with the camera, slanted by the speed you drive at. */
 export class Rain {

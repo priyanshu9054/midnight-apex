@@ -39,7 +39,7 @@ export function buildStage() {
   const reach = 1.5;
   return {
     curve, length, sections, bends, collision, spawn, start: sectionAt(start),
-    name: 'Harbor Eight', laps: 2, roams: true,
+    name: 'Harbor Eight', laps: 2, roams: true, ease: .94,
     /** The hairpin is far wider than a city street. */
     reach: 19,
     clearance: (d: number) => { const s = sectionAt(d); return Math.min(wallAt(s, 1), wallAt(s, -1)); },

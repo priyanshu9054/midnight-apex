@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeAll, makeRadialGlow, wornPaint } from './roadkit';
 import { graffitiSheet } from './shopGlass';
+import { hallUniforms } from './arena/hall';
 import { Crowd, loadCrowdModels, type CrowdModels, type Spectator } from './Crowd';
 
 type Point = [number, number, number];
@@ -116,16 +117,25 @@ function printPanel(parent: THREE.Object3D, map: THREE.Texture, size: [number,nu
   return print;
 }
 
+/** The same print again facing the other way, so that it never reads backwards. */
+function bothSides(print: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>, z: number) {
+  print.material.side = THREE.FrontSide;
+  const rear = print.clone();
+  rear.rotation.y = 0;
+  rear.position.z = z;
+  print.parent!.add(rear);
+}
+
 /** Three big lamps in a row, from left to right. */
-function startLamps(root: THREE.Group, metal: Batch, front: number) {
+function startLamps(root: THREE.Group, metal: Batch, front: number, y = 4.56) {
   const lamps: THREE.MeshBasicMaterial[] = [];
   for (let i = -1; i <= 1; i++) {
     const x = i*.81;
-    metal.rod([x,4.56,14], [x,4.56,front-.1], .324, 0x26202e);
+    metal.rod([x,y,14], [x,y,front-.1], .324, 0x26202e);
     const material = new THREE.MeshBasicMaterial();
     const lamp = new THREE.Mesh(new THREE.CircleGeometry(.236,32), material);
     lamp.rotation.y = Math.PI;
-    lamp.position.set(x,4.56,front-.115);
+    lamp.position.set(x,y,front-.115);
     lamp.layers.enable(1);
     root.add(lamp);
     lamps.push(material);
@@ -189,13 +199,37 @@ function buildGate(root: THREE.Group, metal: Batch, glow: Batch) {
   return lamps;
 }
 
-/** Start lights hung from a ceiling, for a grid with no room for the gate. */
-function buildHangingLights(root: THREE.Group, metal: Batch, glow: Batch) {
-  const black = 0x14161c;
-  for (const x of [-1.3, 1.3]) metal.rod([x,4.8,14], [x,5.7,14], .04, 0x6a7180);
-  metal.box([0,4.57,14], [3.4,.78,.5], black);
-  for (const y of [4.13, 5.01]) glow.box([0,y,13.74], [3.4,.05,.05], new THREE.Color(0,1.5,3.6));
-  return startLamps(root, metal, 13.7);
+/** The same gate for a low hall: a black truss under the ceiling with the banner on it and the lights hung below. */
+function buildLowGate(root: THREE.Group, metal: Batch, glow: Batch) {
+  const black = 0x17181d, front = 13.69, back = 14.31, low = 4.56, high = 5.46, wide = 10.3, violet = new THREE.Color(1.5, .03, 1.3);
+  for (const y of [low, high]) for (const z of [front, back]) metal.rod([-wide,y,z], [wide,y,z], .045, black);
+  const bays = 26, step = wide*2/bays;
+  for (let i = 0; i < bays; i++) {
+    const x = -wide + i*step, up = i % 2;
+    for (const z of [front, back]) metal.rod([x,up ? high : low,z], [x+step,up ? low : high,z], .024, black);
+    metal.rod([x,low,front], [x,low,back], .02, black);
+  }
+  // Legs stand behind the barriers.
+  for (const s of [-1, 1]) {
+    for (const x of [wide-.5, wide]) for (const z of [front, back]) metal.rod([s*x,0,z], [s*x,high,z], .045, black);
+    for (let i = 0; i < 8; i++) for (const z of [front, back]) metal.rod([s*(i % 2 ? wide : wide-.5),.1+i*.56,z], [s*(i % 2 ? wide-.5 : wide),.66+i*.56,z], .024, black);
+    metal.box([s*(wide-.25),.12,14], [1.1,.24,1.1], black);
+    glow.rod([s*(wide-.55),1.1,front-.03], [s*(wide-.55),low,front-.03], .02, violet);
+    for (const x of [2.2, 6.4]) metal.rod([s*x,high,14], [s*x,5.84,14], .018, 0x6a7180);
+    const map = artwork(640,256, ctx => {
+      ctx.fillStyle = '#0a0a10'; ctx.fillRect(0,0,640,256);
+      for (let x = 0; x < 20; x++) for (const y of [0, 1]) { ctx.fillStyle = (x+y)%2 ? '#0a0a10' : '#b9b3ae'; ctx.fillRect(x*32,y*18,32,18); ctx.fillRect(x*32,220+y*18,32,18); }
+      ctx.fillStyle = '#7fdcff'; ctx.shadowColor = '#00a8ff'; ctx.shadowBlur = 20; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'italic 1000 118px "Arial Black", Impact, sans-serif';
+      ctx.fillText(s > 0 ? 'HARBOR' : 'EIGHT',320,134,590);
+    });
+    bothSides(printPanel(root, map, [2.5,1.0], [s*4.72,5.01,front-.06]), back+.06);
+  }
+  bothSides(printPanel(root, bannerTexture(), [6.5,1.016], [0,5.01,front-.07]), back+.07);
+  for (const y of [low-.03, high+.03]) glow.box([0,y,front-.07], [11.9,.035,.035], violet);
+  for (const x of [-1.3, 1.3]) metal.rod([x,4.3,14], [x,low,14], .035, 0x6a7180);
+  metal.box([0,3.98,14], [3.3,.76,.46], black);
+  for (const y of [3.56, 4.40]) glow.box([0,y,13.75], [3.3,.045,.045], new THREE.Color(0,1.5,3.6));
+  return startLamps(root, metal, 13.72, 3.98);
 }
 
 /** Cast concrete barriers, painted by whoever got there first. */
@@ -312,7 +346,9 @@ function flagMarshal() {
   };
 }
 
-function flares(root: THREE.Group, glow: Batch) {
+/** Two flares and their smoke. In the garage the walls and the road work out their glow for themselves, so no lamps are needed. */
+function flares(root: THREE.Group, glow: Batch, indoors = false) {
+  const aside = indoors ? 9.66 : 8.85, foot = indoors ? 1.0 : 1.74;
   const map = makeRadialGlow();
   const smoke = artwork(256,256, ctx => {
     const rng = generator(514);
@@ -332,14 +368,13 @@ function flares(root: THREE.Group, glow: Batch) {
 
   const lights: THREE.PointLight[] = [];
   for (const s of [-1,1]) {
-    const x = s*8.85;
+    const x = s*aside;
     const z = s > 0 ? 10.7 : 12;
     const color = s > 0 ? 0xff1329 : 0xff158d;
-    glow.rod([x,1.74,z],[x,2.1,z],.05,new THREE.Color(6,.046,.09));
+    glow.rod([x,foot,z],[x,foot+.36,z],.05,new THREE.Color(6,.046,.09));
     const lamp = new THREE.PointLight(color, 16, 10, 1.8);
-    lamp.position.set(x,2.16,z);
-    lights.push(lamp);
-    root.add(lamp);
+    lamp.position.set(x,foot+.42,z);
+    if (!indoors) { lights.push(lamp); root.add(lamp); }
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map, color, blending:THREE.AdditiveBlending, depthWrite:false,
     }));
@@ -352,18 +387,20 @@ function flares(root: THREE.Group, glow: Batch) {
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
     uniforms: {
       smoke: {value:smoke},
+      aside: {value:aside}, foot: {value:foot+.42}, roof: {value:indoors ? 2.9 : 5},
       time: {value:0},
       intensity: {value:1},
     },
     vertexShader: `
-      uniform float time;
+      uniform float time, aside, foot, roof;
       varying vec2 tex;
       varying vec4 tint;
       void main() {
         float i = float(gl_InstanceID);
         float age = fract(time*.21+i/11.);
-        vec3 center = i < 11. ? vec3(-8.85,2.16,12.) : vec3(8.85,2.16,10.7);
-        center += age * vec3(sin(i*4.3)+sin(time+age*4.),5.,2.);
+        vec3 center = i < 11. ? vec3(-aside,foot,12.) : vec3(aside,foot,10.7);
+        // Under a ceiling it spreads out instead of rising.
+        center += age * vec3(sin(i*4.3)+sin(time+age*4.),roof * (roof < 4. ? 1.6 - .6*age : 1.),2.);
         vec4 view = modelViewMatrix * vec4(center,1.);
         float a = i + time*.22;
         view.xy += mat2(cos(a),-sin(a),sin(a),cos(a)) * position.xy * (.63+age*4.7);
@@ -392,6 +429,7 @@ function flares(root: THREE.Group, glow: Batch) {
     const intensity = (.22+.78*THREE.MathUtils.smoothstep(countdown,-8,-1))*strength;
     material.uniforms.time.value = time;
     material.uniforms.intensity.value = intensity;
+    if (indoors) hallUniforms.uFlare.value = intensity * (1+Math.sin(17*time)*.16);
     lights.forEach((lamp,i) => {
       lamp.intensity = intensity * (16+Math.sin(17*time+i)*3);
     });
@@ -437,7 +475,7 @@ export class RaceGrid {
     scene.add(this.crowd.mesh);
   }
 
-  /** `indoors` hangs the lights from the ceiling and leaves out the barriers and flares, for a track that has its own. */
+  /** `indoors` fits the gate under a ceiling and leaves out the barriers, for a track that has its own. */
   constructor(scene: THREE.Scene, start: THREE.Vector3, yaw: number, indoors = false) {
     const root = new THREE.Group();
     root.name = 'race_grid';
@@ -446,9 +484,9 @@ export class RaceGrid {
     scene.add(root);
     const metal = new Batch();
     const glow = new Batch();
-    this.lamps = indoors ? buildHangingLights(root,metal,glow) : buildGate(root,metal,glow);
+    this.lamps = indoors ? buildLowGate(root,metal,glow) : buildGate(root,metal,glow);
     if (indoors) gridBoxes(root); else barriers(root,glow);
-    this.smoke = indoors ? () => {} : flares(root,glow);
+    this.smoke = flares(root,glow,indoors);
     metal.draw(root,new THREE.MeshStandardMaterial({
       vertexColors:true, metalness:.46, roughness:.39,
     }));

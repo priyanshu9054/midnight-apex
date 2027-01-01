@@ -10,6 +10,11 @@ results; `C` on the start screen changes it, and it is only kept in your browser
 `H` brings you back to the tracks, `V` to the garage, and `G` jumps straight to the
 next track.
 
+The start screen also sets how good your rivals are: Easy, Medium or Hard, with `L` or a
+click. On Easy they brake early, use less throttle, make more mistakes and wait for you when they get
+away. On Hard every rival is at full pace. The road and your own car are the same at every
+level, and the game remembers your choice.
+
 In the garage you choose the car, one of 15 paints, and plain paint or one of seven
 sets of graphics. Nine cars also have a signature look of their own, and the Charger,
 the Daytona and the Lykan wear one colour. Each car keeps its look between visits. The cars really drive
@@ -48,7 +53,8 @@ Other scripts:
 ```bash
 npm run build        # typecheck + production build
 npm run sim          # headless check of acceleration, braking, cornering and drifting
-npm run sim:race     # headless eight-car race with nobody at the wheel (add -- and any of: island, arena, a car such as supra, a number for other rivals)
+npm run sim:race     # headless eight-car race with nobody at the wheel (add -- and any of: island, arena, a car such as supra, a number for other rivals,
+                     # easy, medium or hard, and learner, regular or expert to put such a player in your car)
 npm run check:arena  # measures Harbor Eight: lengths, widths, bends, gaps, walls, bridge clearance
 node art/scripts/make_music.mjs  # re-render the soundtrack (macOS)
 node tools/smoke.mjs # drives the game in real Chrome, screenshots to shots/
@@ -56,7 +62,7 @@ node tools/smoke.mjs # drives the game in real Chrome, screenshots to shots/
 
 URL options: `?quality=low|medium|high` (default `high`) and
 `?scene=street|island|arena|track`, which skips the start screen and the garage and uses
-your last car. The test track is the
+your last car. `?level=easy|medium|hard` sets the rivals for one visit. The test track is the
 controlled environment used to measure handling; the other three are the game.
 
 ## Controls
@@ -77,6 +83,7 @@ controlled environment used to measure handling; the other three are the game.
 | Switch event: circuit / sprint on Bayside, race / free drive on the other two | `B` | — |
 | Change your name on the start screen | `C`, or click it | — |
 | Choose a track on the start screen | `←` `→` or `A` `D`, then `Enter`, or the mouse | Left stick or D-pad, then A |
+| How good the rivals are, on the start screen | `L`, or the mouse | X / Y |
 | Garage: car, paint, graphics | `←` `→`, `↑` `↓`, `X`, or the mouse | Left stick or D-pad, X / Y |
 | Garage: turn the car, drive, back to the tracks | drag, `Enter`, `Esc` | Right stick, A, B |
 | Back to the start screen, or to the garage | `H`, `V` | — |
@@ -121,6 +128,7 @@ src/
   core/
     Game.ts            fixed 120 Hz physics loop with render interpolation
     Race.ts, roster.ts countdown, laps, positions and the AI drivers
+    level.ts           Easy, Medium and Hard: what each changes about the rivals
     driver.ts          the player's name
     Renderer.ts        quality presets and film grade
     Pace.ts            when to lower the resolution to keep the frames even, and when not to
@@ -152,20 +160,25 @@ src/
       terrain.ts       the route, hills, farmland and woods as plain numbers
       stage.ts         guard rails, grip of each surface, what stops a car
       ground.ts        land, road and sea
-      flora.ts         grass and trees
-      roadside.ts      village, power lines, rails, flags, arrow boards, people
+      flora.ts         grass, and where each tree stands and how much of it is drawn
+      growth.ts, foliage.ts  six kinds of tree grown branch by branch, and their leaves and bark
+      village.ts       houses, shops, pavement and the light the shops throw on it
+      roadside.ts      power lines, rails, flags, arrow boards, mirrors, signs, people
+      build.ts, dice.ts  shared tools: flat faces, tubes, surfaces worked out point by point
       air.ts, Rain.ts  sun, sky, haze and the four kinds of day
     arena/             Harbor Eight
       arena_layout.json  waypoints, heights, widths, zones, shortcut and spawn
       layout.ts        the curves through them, and the walls
       stage.ts         what stops a car, on the ground and on the bridge
       road.ts, kit.ts  road, barriers, bridge deck, wet asphalt, and the baked lamp light
-      landmarks.ts     garage, gantries, divider, warehouse, bridge, arrow boards, crowds
+      garage.ts, hall.ts  the underground garage, and its baked light on cars and road
+      landmarks.ts     gantries, divider, warehouse, bridge, arrow boards, crowds
       props.ts, loose.ts  lamps, fences, containers, cranes, and cones that fly
       harbor.ts, lights.ts, signs.ts  quay, sea and skyline, glows, signs
   ui/                  start screen (TrackMenu.ts), garage (GarageMenu.ts), HUD, map (Chart.ts), tuning panel
 tools/                 physics and race simulations, track checks, Chrome smoke test, car viewer
 docs/arena-map.svg     plan of Harbor Eight with heights, zones and turn radii (tools/arena-map.ts)
+public/textures/       the garage's baked light and its concrete (art/scripts/build_garage.py)
 art/                   Blender sources and scripts (see art/README.md)
 my-music/              your own songs, never committed or built
 ```

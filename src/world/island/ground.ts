@@ -15,10 +15,24 @@ for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
   cover[k * 4 + 2] = 255 * plain(x, z);
 }
 
+/** Distance to the nearest bare ground: the road, and the yards laid out below. Only for looks; cars use `roadside`. */
+const bare = new Float32Array(roadside);
+/** Trodden gravel instead of grass wherever `far` gives no distance, fading out over the next metre or so. Call before the land is built. */
+export function yard(x: number, z: number, reach: number, far: (x: number, z: number) => number): void {
+  const i0 = Math.max(0, Math.floor((x - reach - WEST) / CELL)), i1 = Math.min(SIDE - 1, Math.ceil((x + reach - WEST) / CELL));
+  const j0 = Math.max(0, Math.floor((z - reach - SOUTH) / CELL)), j1 = Math.min(SIDE - 1, Math.ceil((z + reach - SOUTH) / CELL));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const k = j * SIDE + i, d = Math.max(0, far(WEST + i * CELL, SOUTH + j * CELL));
+    if (d >= bare[k]) continue;
+    bare[k] = d;
+    cover[k * 4] = 255 * clamp01((d + 4) / 64);
+  }
+}
+
 /** Height, distance to the road, farmland and trees for shaders that place things on the ground. */
 export function groundTexture(): THREE.DataTexture {
   const data = new Float32Array(SIDE * SIDE * 4);
-  for (let k = 0; k < SIDE * SIDE; k++) data.set([heights[k], roadside[k], cover[k * 4 + 2] / 255, cover[k * 4 + 1] / 255], k * 4);
+  for (let k = 0; k < SIDE * SIDE; k++) data.set([heights[k], bare[k], cover[k * 4 + 2] / 255, cover[k * 4 + 1] / 255], k * 4);
   const texture = new THREE.DataTexture(data, SIDE, SIDE, THREE.RGBAFormat, THREE.FloatType);
   texture.needsUpdate = true;
   return texture;

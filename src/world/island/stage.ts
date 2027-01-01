@@ -97,6 +97,8 @@ export function buildStage() {
   return {
     curve, length, frames, bends, start, collision: walls,
     name: 'Aoba Island', laps: 1, roams: true,
+    /** Long, fast and partly unpaved: most people need a few runs to learn it. */
+    ease: .93,
     spawn: { x: start.pos.x, z: start.pos.z, yaw: Math.atan2(start.tangent.x, start.tangent.z) },
     clearance: () => HALF - .1,
     setWet(amount: number) { wet = amount; },

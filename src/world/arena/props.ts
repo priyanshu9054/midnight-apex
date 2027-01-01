@@ -1,3 +1,4 @@
+import { GARAGE } from './hall';
 import * as THREE from 'three';
 import { containerGeometry, containerPaint, LONG, SHORT } from '../dockyard';
 import { mergeAll } from '../roadkit';
@@ -20,7 +21,7 @@ export class Taken {
 }
 
 /** The garage covers this much of the lap; it has lamps of its own. */
-export const GARAGE = { from: 10, to: 104 };
+export { GARAGE } from './hall';
 
 // ---------------------------------------------------------------- lamp posts
 

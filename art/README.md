@@ -13,6 +13,7 @@ art/
     coachwork.py     body and glass profiles, fascia, lighting, aero and vinyl
     car_details.py   interior and effect markers
     car_wheel.py     one wheel, reused four times
+    build_garage.py  the underground garage of Harbor Eight, with its light and concrete
     carlib.py        profile maths, lofting, booleans, Blender plumbing
 ```
 
@@ -27,6 +28,24 @@ we add ourselves: wings, the supercharger, wheels, the RX-7's wide body and the 
 
 `scripts/build_crowd.py` builds the spectators, and `scripts/make_music.mjs`
 composes and renders the soundtrack.
+
+## The underground garage
+
+Harbor Eight starts in a hall of twelve equal bays. `build_garage.py` models one bay with
+bevelled concrete, pipes, ducts, sprinklers and lamps, lights it with Cycles, bakes that
+light into textures and vertex colours, and makes the concrete. The game repeats the bay.
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background \
+    --python art/scripts/build_garage.py                # the bay and its light, full quality
+/Applications/Blender.app/Contents/MacOS/Blender --background \
+    --python art/scripts/build_garage.py -- --textures  # the concrete
+```
+
+The first writes `public/models/garage.glb` and the two light pictures in
+`public/textures/`, the second the two concrete pictures. `--quick` gives a rough bake
+to check shapes. What stops a car is not in this model: that
+comes from `src/world/arena/stage.ts`.
 
 The rest of this page is about the earlier hand-built coupe, `car.glb`, which the
 game now uses only if the R34 fails to load.

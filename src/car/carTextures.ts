@@ -55,6 +55,57 @@ export function inksFor(paint: number): Inks {
   };
 }
 
+/** Backlit dials, the gauge screen and the radio of the R34, on one sheet. */
+export function makeDials(): THREE.Texture {
+  const key = 'dials', ready = cache.get(key);
+  if (ready) return ready;
+  const [c, g] = canvas(1024, 576);
+  g.fillStyle = '#06070a'; g.fillRect(0, 0, 1024, 576);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const dial = (x: number, y: number, r: number, marks: string[], name: string, needle: number, red: number) => {
+    const from = Math.PI * .78, sweep = Math.PI * 1.44;
+    const face = g.createRadialGradient(x, y, r * .1, x, y, r); face.addColorStop(0, '#171b22'); face.addColorStop(1, '#0a0c10');
+    g.fillStyle = face; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = '#59616e'; g.lineWidth = r * .035; g.stroke();
+    g.strokeStyle = '#ff2a1c'; g.lineWidth = r * .07; g.beginPath(); g.arc(x, y, r * .9, from + sweep * red, from + sweep); g.stroke();
+    const n = (marks.length - 1) * 5;
+    for (let i = 0; i <= n; i++) {
+      const a = from + sweep * i / n, big = i % 5 === 0;
+      g.strokeStyle = i / n >= red ? '#ff5a48' : '#e9f1ff'; g.lineWidth = r * (big ? .03 : .015);
+      g.beginPath(); g.moveTo(x + Math.cos(a) * r * .92, y + Math.sin(a) * r * .92); g.lineTo(x + Math.cos(a) * r * (big ? .78 : .85), y + Math.sin(a) * r * (big ? .78 : .85)); g.stroke();
+    }
+    g.fillStyle = '#eef4ff'; g.font = `600 ${r * .17}px "Helvetica Neue",Arial,sans-serif`;
+    marks.forEach((m, i) => { const a = from + sweep * i / (marks.length - 1); g.fillText(m, x + Math.cos(a) * r * .62, y + Math.sin(a) * r * .62); });
+    g.fillStyle = '#9fb4d0'; g.font = `600 ${r * .11}px "Helvetica Neue",Arial,sans-serif`; g.fillText(name, x, y + r * .42);
+    const a = from + sweep * needle;
+    g.strokeStyle = '#ff3a22'; g.lineWidth = r * .045; g.beginPath(); g.moveTo(x - Math.cos(a) * r * .14, y - Math.sin(a) * r * .14); g.lineTo(x + Math.cos(a) * r * .84, y + Math.sin(a) * r * .84); g.stroke();
+    g.fillStyle = '#20242b'; g.beginPath(); g.arc(x, y, r * .11, 0, 7); g.fill();
+  };
+  dial(118, 190, 92, ['C', '', 'H'], 'WATER', .48, .86);
+  dial(350, 172, 158, ['0', '20', '40', '60', '80', '100', '120', '140', '160', '180'], 'km/h', .0, 2);
+  dial(686, 172, 158, ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], 'x1000 r/min', .1, .8);
+  dial(912, 190, 92, ['E', '', 'F'], 'FUEL', .72, 2);
+  g.fillStyle = '#ffb040'; g.font = '600 20px Menlo,monospace'; g.fillText('034 200', 350, 284);
+  // The screen: a trace of boost and a row of bars.
+  g.fillStyle = '#041327'; g.fillRect(0, 358, 532, 218);
+  g.strokeStyle = '#0f4a7c'; g.lineWidth = 2;
+  for (let i = 1; i < 8; i++) { g.beginPath(); g.moveTo(16 + i * 36, 400); g.lineTo(16 + i * 36, 556); g.stroke(); }
+  for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(16, 404 + i * 38); g.lineTo(304, 404 + i * 38); g.stroke(); }
+  g.strokeStyle = '#4fe3ff'; g.lineWidth = 5; g.beginPath();
+  for (let i = 0; i <= 96; i++) g.lineTo(16 + i * 3, 540 - 120 * Math.min(1, Math.max(0, (i - 20) / 22)) * (1 - .35 * Math.max(0, Math.sin(i * .21 + 1))));
+  g.stroke();
+  g.textAlign = 'left'; g.font = '700 22px "Helvetica Neue",Arial,sans-serif';
+  ['BOOST', 'OIL', 'EGT', 'TORQ'].forEach((name, i) => {
+    const y = 404 + i * 44; g.fillStyle = '#bfe8ff'; g.fillText(name, 322, y);
+    g.fillStyle = '#12395c'; g.fillRect(408, y - 9, 108, 18); g.fillStyle = ['#4fe3ff', '#57e08c', '#ffb040', '#4fe3ff'][i]; g.fillRect(408, y - 9, [64, 58, 81, 40][i], 18);
+  });
+  g.fillStyle = '#dff4ff'; g.fillText('BOOST  kg/cm²', 18, 380);
+  g.fillStyle = '#1b0d02'; g.fillRect(552, 356, 472, 94);
+  g.fillStyle = '#ffa234'; g.font = '700 54px Menlo,monospace'; g.fillText('FM 88.8  ▮▮▮▯', 574, 405);
+  const t = texture(c); cache.set(key, t);
+  return t;
+}
+
 /** Both flanks of the car: the upper half is the left side, the lower half the right. A signature adds the car from above under those. */
 export function makeLivery(style: LiveryStyle, paint: number): THREE.Texture {
   const inks = inksFor(paint);
@@ -71,7 +122,12 @@ export function makeLivery(style: LiveryStyle, paint: number): THREE.Texture {
     // Shapes are drawn nose to the left, then mirrored for the right flank. Lettering never is.
     g.save();
     if (!left) { g.translate(W, 0); g.scale(-1, 1); }
-    if (own) signatureFlank(g, style); else shapes(g, style, inks);
+    if (own) signatureFlank(g, style);
+    else if (style === 'slash') {
+      // Only the soft shadow of the blades lands on the sheet; the paint shader cuts it to a clean edge.
+      g.shadowColor = inks.slash; g.shadowBlur = 2.4; g.shadowOffsetX = left ? 6000 : -6000; g.translate(-6000, 0);
+      shapes(g, style, inks);
+    } else shapes(g, style, inks);
     g.restore();
     const at = left ? (x: number) => x : (x: number) => W - x;
     if (own) signatureWords(g, style, at); else letters(g, style, inks, at);

@@ -12,8 +12,9 @@ export function buildIsland(renderer: THREE.WebGLRenderer, scene: THREE.Scene, d
   const stage = buildStage();
   const group = new THREE.Group();
   group.name = 'island';
-  const land = new Land(), sea = buildSea(), grass = new Grass(groundTexture());
-  const roadside = new Roadside(), trees = new Trees(renderer, roadside.keepClear), rain = new Rain();
+  // Houses first: they clear the grass from their yards.
+  const roadside = new Roadside(), land = new Land(), sea = buildSea(), grass = new Grass(groundTexture());
+  const trees = new Trees(renderer, roadside.keepClear, roadside.gardens), rain = new Rain();
   for (const post of [...roadside.posts, ...trees.trunks]) stage.collision.add(post);
   group.add(land.mesh, buildRoad(), sea, ...grass.meshes, trees.group, roadside.group, rain.mesh);
   const sky = new Air(renderer, scene, day);
@@ -24,7 +25,7 @@ export function buildIsland(renderer: THREE.WebGLRenderer, scene: THREE.Scene, d
   return {
     group, circuit: stage, collision: stage.collision, spawn: stage.spawn, length: stage.length,
     stats: { barrierSegments: stage.collision.segments.segmentCount + stage.collision.count },
-    air: sky, people: roadside.people,
+    air: sky, people: roadside.people, trees,
     /** Point the headlights from a car at `at` that faces `yaw`. */
     headlights(at: THREE.Vector3, yaw: number): void {
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
@@ -33,8 +34,8 @@ export function buildIsland(renderer: THREE.WebGLRenderer, scene: THREE.Scene, d
       beam.target.position.set(at.x + sin * 34, islandHeight(at.x + sin * 34, at.z + cos * 34) + .5, at.z + cos * 34);
       beam.intensity = 520 * sky.current.dark ** 2;
     },
-    /** 0 to 1: how much of the grass to draw. */
-    setGrass(share: number) { grass.density = share; },
+    /** 0 to 1: how much of the grass to draw, and how far out trees are drawn in full. */
+    setGrass(share: number) { grass.density = share; trees.reach = 22 + 28 * share; },
     /** Move on to the next kind of day. */
     nextDay(): string {
       sky.set((sky.day + 1) % DAYS.length);

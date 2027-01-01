@@ -79,6 +79,7 @@ export class Glows {
 export class NearLights {
   readonly group = new THREE.Group();
   private readonly moon = new THREE.DirectionalLight(0x9db6e6, .42);
+  private readonly sky = new THREE.HemisphereLight(0x5f7fc4, 0x2a1c10, .55);
   private readonly lights = Array.from({ length: 4 }, () => new THREE.PointLight(0xffa95c, 0, 30, 2));
   private readonly real: Lamp[];
   private readonly nearest: { lamp: Lamp; d: number }[] = [];
@@ -93,10 +94,13 @@ export class NearLights {
     moon.shadow.normalBias = .028;
     moon.shadow.mapSize.set(1024, 1024);
     // The glow of a whole city, off the low cloud.
-    this.group.add(moon, moon.target, ...this.lights, new THREE.HemisphereLight(0x5f7fc4, 0x2a1c10, .55));
+    this.group.add(moon, moon.target, ...this.lights, this.sky);
   }
 
-  update(at: THREE.Vector3): void {
+  /** `inside` is how far under the roof of the garage the player is, where neither moon nor sky can reach. */
+  update(at: THREE.Vector3, inside = 0): void {
+    this.moon.intensity = .42 * (1 - .92 * inside);
+    this.sky.intensity = .55 * (1 - .8 * inside);
     this.moon.target.position.copy(at);
     this.moon.position.set(at.x - 14, at.y + 27, at.z + 11);
     const near = this.nearest;
