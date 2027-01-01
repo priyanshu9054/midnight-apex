@@ -27,6 +27,33 @@ export interface Venue {
   ground?(car: CarPhysics): void;
   lost?(x: number, z: number): boolean;
   bends?: { from: number; to: number; side: number; radius: number }[];
+  /** How far from the middle a car still counts as being on the road. 13 m unless said otherwise. */
+  reach?: number;
+  /** One road crosses over another, so every car has to remember which of them it is on. */
+  levels?: boolean;
+  /** Half the width taken up by something standing in the middle of the road. */
+  blocked?(distance: number): number;
+  /** A second way round one stretch of the lap. Its points are evenly spaced. */
+  branch?: { leaves: number; rejoins: number; length: number; points: { x: number; y: number; z: number }[]; clearance: number };
+}
+
+interface Point { x: number; y: number; z: number }
+
+/**
+ * One way round the lap. The one with the shortcut is a copy of the circuit with a stretch replaced by as many
+ * points, closer together, so the same place in the list means the same progress whichever way a car goes.
+ */
+interface Way {
+  route: Point[];
+  headings: number[];
+  /** How far from the centre line a car's middle can go before its flank meets a wall. */
+  room: number[];
+  /** How far from it a car has to stay, where something stands in the middle. */
+  hole?: number[];
+  /** Metres from each point to the next, where that is not the same all round. */
+  gaps?: number[];
+  line: Float32Array;
+  curvature: Float32Array;
 }
 
 class Entry {
@@ -40,8 +67,15 @@ class Entry {
   /** Seconds left of backing away from something, and whether that has been tried since the car last got going. */
   back = 0;
   backed = false;
-  /** Speed this driver will carry at each point of the lap. */
-  pace!: Float32Array;
+  /** Speed this driver will carry at each point of the lap, for every way round it. */
+  readonly pace: Float32Array[] = [];
+  /** Which way round this driver is going, and the lap on which that was last decided. */
+  way = 0;
+  decided = -1;
+  /** Speed down the middle of the road, for when somebody else has the line. Only kept where the lap forks. */
+  middle: Float32Array[] = [];
+  /** The side of an obstacle in the road this driver is making for. */
+  keep = 0;
   readonly controls: DriverInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
 
   // What the driver currently has in mind.
@@ -68,16 +102,15 @@ export class Race {
   /** Points round the lap, always a whole number per checkpoint. */
   readonly count: number;
   readonly drivers: Entry[];
-  readonly route: { x: number; z: number }[];
-  readonly sprintRoute: { x: number; z: number }[];
+  readonly route: Point[];
+  readonly sprintRoute: Point[];
   /** Things that happened since the game last looked. */
   /** Filled as things happen; whoever shows them empties it. */
   readonly events: RaceEvent[] = [];
   private readonly stepSize: number;
-  private readonly headings: number[];
-  private readonly room: number[];
-  private readonly line: Float32Array;
-  private readonly curvature: Float32Array;
+  private readonly ways: Way[];
+  /** Where the shortcut leaves the circuit and where it comes back, as places on the lap. */
+  private readonly fork?: { from: number; to: number; parts: number };
   private message = '';
   private until = 0;
   private place = 4;
@@ -90,6 +123,10 @@ export class Race {
   /** Where along the map's own centre line the lap begins. */
   private readonly origin: number;
   get finished() { return this.drivers[0].finish !== null; }
+  /** Metres the player has come round the track's own centre line. */
+  get along() { return (this.origin + this.wrap(this.drivers[0].progress) * this.stepSize) % this.venue.length; }
+  /** Is the player on the shortcut? */
+  get onBranch() { return this.drivers[0].way === 1; }
   /** Player's position, 1 to 8. */
   get position() { return this.place; }
 
@@ -101,70 +138,110 @@ export class Race {
     const distance = (p: { x: number; z: number }) => (p.x - start.x) ** 2 + (p.z - start.z) ** 2;
     const first = points.indexOf(points.reduce((a, b) => distance(a) < distance(b) ? a : b));
     this.origin = first * this.stepSize;
-    this.route = points.slice(first).concat(points.slice(0, first)).map(p => ({ x: p.x, z: p.z }));
-    this.route[0] = { x: start.x, z: start.z };
+    this.route = points.slice(first).concat(points.slice(0, first)).map(p => ({ x: p.x, y: p.y, z: p.z }));
+    this.route[0] = { x: start.x, y: this.route[0].y, z: start.z };
     this.sprintRoute = this.route.slice(0, this.count * 10 / GATES + 1);
-    this.headings = this.route.map((_, i) => {
-      const a = this.route[this.wrap(i - 1)], b = this.route[this.wrap(i + 1)];
-      return Math.atan2(b.x - a.x, b.z - a.z);
-    });
-    // How far from the centre line a car's middle can go before its flank meets a wall.
-    this.room = this.route.map((_, i) => clearance((i + first) % this.count * this.stepSize) - 1.35);
-    this.line = this.relaxLine();
-    this.curvature = this.bend();
+    const along = (i: number) => (i + first) % this.count * this.stepSize;
+    const hole = venue.blocked && this.route.map((_, i) => venue.blocked!(along(i)));
+    this.ways = [this.plan(this.route, this.route.map((_, i) => clearance(along(i)) - 1.35), hole)];
+    if (venue.branch) {
+      const { leaves, rejoins, length: short, points: spots, clearance: wide } = venue.branch;
+      const from = (leaves - this.origin) / this.stepSize, to = (rejoins - this.origin) / this.stepSize;
+      const main = this.ways[0], route = this.route.slice(), room = main.room.slice(), gaps = this.route.map(() => this.stepSize);
+      for (let i = Math.ceil(from); i < to; i++) {
+        const f = (i - from) / (to - from), at = f * (spots.length - 1), a = spots[Math.floor(at)], b = spots[Math.ceil(at)], t = at % 1;
+        route[i] = { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t) };
+        gaps[i] = this.stepSize * short / (rejoins - leaves);
+      }
+      // Drivers line up for the narrow way in before it opens, and have the whole road again soon after it ends.
+      const before = 50 / this.stepSize, after = 14 / this.stepSize;
+      for (let i = Math.ceil(from - before); i < to + after; i++) {
+        room[i] = lerp(room[i], wide - 1.35, clamp01(Math.min((i - from + before) / before, (to + after - i) / (2 * after))));
+      }
+      this.ways.push(this.plan(route, room, hole, gaps));
+      // Until the two are this far apart they share the same tarmac.
+      const apart = main.room[Math.round(from)] + wide;
+      let parts = Math.ceil(from);
+      while (parts < to && Math.hypot(route[parts].x - this.route[parts].x, route[parts].z - this.route[parts].z) < apart) parts++;
+      this.fork = { from, to, parts };
+    }
     this.drivers = field.map((r, i) => new Entry(i === 0 ? player : new CarPhysics(SPECS[r.spec]), i, r.style));
-    for (const entry of this.drivers) this.planPace(entry);
+    const middles = this.fork ? this.ways.map(way => { const road = { ...way, line: new Float32Array(this.count), curvature: new Float32Array(this.count) }; this.bend(road); return road.curvature; }) : [];
+    for (const entry of this.drivers) this.ways.forEach((way, i) => {
+      entry.pace[i] = this.planPace(entry, way, way.curvature);
+      if (this.fork) entry.middle[i] = this.planPace(entry, way, middles[i]);
+    });
     this.restart();
   }
 
+  /** Work out the racing line for one way round. */
+  private plan(route: Point[], room: number[], hole?: number[], gaps?: number[]): Way {
+    const headings = route.map((_, i) => {
+      const a = route[this.wrap(i - 1)], b = route[this.wrap(i + 1)];
+      return Math.atan2(b.x - a.x, b.z - a.z);
+    });
+    const way: Way = { route, headings, room, hole, gaps, line: new Float32Array(this.count), curvature: new Float32Array(this.count) };
+    this.relaxLine(way);
+    this.bend(way);
+    return way;
+  }
+
   /** Pull a string tight around the lap inside the walls: that is the racing line. */
-  private relaxLine(): Float32Array {
-    const line = new Float32Array(this.count);
+  private relaxLine({ route, headings, room, hole, line }: Way): void {
     const reach = 5;
+    let side = 0;
     for (let pass = 0; pass < 900; pass++) {
+      // Once the string has found its way, it passes an obstacle in the road on whichever side it lies.
+      if (hole && pass === 450) side = Math.sign(line.reduce((sum, at, i) => sum + (hole[i] ? at : 0), 0)) || 1;
       for (let i = 0; i < this.count; i++) {
         const a = this.wrap(i - reach), b = this.wrap(i + reach);
         const mid = {
-          x: (this.route[a].x + Math.cos(this.headings[a]) * line[a] + this.route[b].x + Math.cos(this.headings[b]) * line[b]) / 2,
-          z: (this.route[a].z - Math.sin(this.headings[a]) * line[a] + this.route[b].z - Math.sin(this.headings[b]) * line[b]) / 2,
+          x: (route[a].x + Math.cos(headings[a]) * line[a] + route[b].x + Math.cos(headings[b]) * line[b]) / 2,
+          z: (route[a].z - Math.sin(headings[a]) * line[a] + route[b].z - Math.sin(headings[b]) * line[b]) / 2,
         };
-        const want = (mid.x - this.route[i].x) * Math.cos(this.headings[i]) - (mid.z - this.route[i].z) * Math.sin(this.headings[i]);
-        line[i] += (clamp(want, -this.room[i], this.room[i]) - line[i]) * .8;
+        const want = (mid.x - route[i].x) * Math.cos(headings[i]) - (mid.z - route[i].z) * Math.sin(headings[i]);
+        line[i] += (clamp(want, -room[i], room[i]) - line[i]) * .8;
+        if (side && hole![i] && line[i] * side < hole![i]) line[i] = side * hole![i];
       }
     }
-    return line;
   }
 
-  private at(i: number, lateral: number) {
-    const p = this.route[i], h = this.headings[i];
+  private at(way: Way, i: number, lateral: number) {
+    const p = way.route[i], h = way.headings[i];
     return { x: p.x + Math.cos(h) * lateral, z: p.z - Math.sin(h) * lateral };
   }
 
   /** Curvature of the racing line at each point, 1/m. */
-  private bend(): Float32Array {
-    const out = new Float32Array(this.count), reach = 6;
+  private bend(way: Way): void {
+    const { line, curvature } = way, reach = 6;
     for (let i = 0; i < this.count; i++) {
-      const a = this.at(this.wrap(i - reach), this.line[this.wrap(i - reach)]), b = this.at(i, this.line[i]), c = this.at(this.wrap(i + reach), this.line[this.wrap(i + reach)]);
+      const a = this.at(way, this.wrap(i - reach), line[this.wrap(i - reach)]), b = this.at(way, i, line[i]), c = this.at(way, this.wrap(i + reach), line[this.wrap(i + reach)]);
       const turn = angleDelta(Math.atan2(b.x - a.x, b.z - a.z), Math.atan2(c.x - b.x, c.z - b.z));
-      out[i] = turn / (Math.hypot(b.x - a.x, b.z - a.z) + Math.hypot(c.x - b.x, c.z - b.z)) * 2;
+      curvature[i] = turn / (Math.hypot(b.x - a.x, b.z - a.z) + Math.hypot(c.x - b.x, c.z - b.z)) * 2;
     }
-    return out;
   }
 
   /** Corner speeds from this car's own grip, then braking distance carried back up the road. */
-  private planPace(entry: Entry): void {
+  private planPace(entry: Entry, way: Way, curvature: Float32Array): Float32Array {
+    const { gaps } = way;
     const { spec } = entry.car, { corner, brake } = entry.style;
     const grip = 9.81 * live.grip.surfaceGrip * (spec.frontGrip + spec.rearGrip) / 2 * .86 * corner;
-    const pace = entry.pace = new Float32Array(this.count);
+    const pace = new Float32Array(this.count);
     const surface = (i: number) => this.venue.gripAt?.((this.origin + i * this.stepSize) % this.venue.length) ?? 1;
-    for (let i = 0; i < this.count; i++) pace[i] = Math.min(88, Math.sqrt(grip * surface(i) / Math.max(Math.abs(this.curvature[i]), 1e-4)));
+    for (let i = 0; i < this.count; i++) pace[i] = Math.min(88, Math.sqrt(grip * surface(i) / Math.max(Math.abs(curvature[i]), 1e-4)));
+    if (this.fork) {
+      // Running wide where the road splits ends against the tip of the wall between, so nobody takes a chance there.
+      const { from, parts } = this.fork, narrow = way === this.ways[1];
+      for (let i = Math.ceil(from); i < parts + (narrow ? 12 : 3); i++) pace[i] *= narrow ? .82 : .9;
+    }
     for (let i = 2 * this.count - 1; i >= 0; i--) {
       const at = this.wrap(i), next = pace[this.wrap(i + 1)];
       // A tyre that is busy turning has less left to brake with, so a bend that tightens is braked for before it starts.
-      const turning = next * next * Math.abs(this.curvature[at]) / (grip / .86 * surface(at));
+      const turning = next * next * Math.abs(curvature[at]) / (grip / .86 * surface(at));
       const left = Math.sqrt(Math.max(.06, 1 - turning * turning));
-      pace[at] = Math.min(pace[at], Math.sqrt(next * next + 2 * brake * left * surface(at) * this.stepSize));
+      pace[at] = Math.min(pace[at], Math.sqrt(next * next + 2 * brake * left * surface(at) * (gaps?.[at] ?? this.stepSize)));
     }
+    return pace;
   }
 
   restart(switchMode = false) {
@@ -178,11 +255,14 @@ export class Race {
       entry.progress = offset / this.stepSize;
       entry.lateral = entry.lane = lane;
       entry.times = [];
-      entry.passed = entry.lastLap = entry.stuck = entry.back = entry.passTimer = entry.passSide = entry.coverTimer = entry.flick = 0;
+      entry.passed = entry.lastLap = entry.keep = entry.stuck = entry.back = entry.passTimer = entry.passSide = entry.coverTimer = entry.flick = 0;
       entry.lapse = 1;
       entry.corner = -1;
       entry.finish = null;
-      const p = this.route[0], h = this.headings[0];
+      entry.way = 0;
+      entry.decided = -1;
+      const p = this.route[0], h = this.ways[0].headings[0];
+      if (this.venue.levels) entry.car.deck = p.y;
       entry.car.setSpawn(p.x + lane * Math.cos(h) + offset * Math.sin(h), p.z - lane * Math.sin(h) + offset * Math.cos(h), h);
       Object.assign(entry.controls, { steer: 0, throttle: 0, brake: 0, nitro: false, handbrake: false });
     });
@@ -190,12 +270,15 @@ export class Race {
 
   recover(entry = this.drivers[0]) {
     const index = entry.id === 0 && this.mode !== 'roam' ? Math.max(entry.passed * this.count / GATES, Math.floor(entry.progress) - 2) : Math.floor(entry.progress);
-    const i = this.wrap(index), angle = this.headings[i];
-    const lane = [0, 3, -3, 5, -5].find(x => this.drivers.every(other => {
-      const p = this.at(i, x);
+    const i = this.wrap(index), way = this.ways[entry.way], angle = way.headings[i];
+    // Where something stands in the middle of the road, or the walls are close, not every place will do.
+    const spots = way.hole ? [0, 3, -3, 5, -5].filter(x => Math.abs(x) >= way.hole![i] && Math.abs(x) <= way.room[i]) : [0, 3, -3, 5, -5];
+    const lane = spots.find(x => this.drivers.every(other => {
+      const p = this.at(way, i, x);
       return other === entry || Math.hypot(other.car.x - p.x, other.car.z - p.z) > 4.8;
-    })) ?? 0;
-    const p = this.at(i, lane), charge = entry.car.nitroCharge, score = entry.car.driftScore;
+    })) ?? spots[0];
+    if (this.venue.levels) entry.car.deck = way.route[i].y;
+    const p = this.at(way, i, lane), charge = entry.car.nitroCharge, score = entry.car.driftScore;
     entry.car.setSpawn(p.x, p.z, angle);
     entry.car.nitroCharge = charge;
     entry.car.driftScore = score;
@@ -237,7 +320,7 @@ export class Race {
       const drafting = this.drivers.some(other => {
         const dx = other.car.x - car.x, dz = other.car.z - car.z;
         const forward = dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw);
-        return other !== entry && car.speed > 18 && forward > 4 && forward < 26
+        return other !== entry && Math.abs(other.car.deck - car.deck) < 3 && car.speed > 18 && forward > 4 && forward < 26
           && Math.abs(dx * Math.cos(car.yaw) - dz * Math.sin(car.yaw)) < 1.65;
       });
       car.draft = moveTowards(car.draft, drafting ? 1 : 0, dt * 2);
@@ -288,11 +371,13 @@ export class Race {
   private drive(entry: Entry, dt: number): DriverInput {
     const { car, controls, style } = entry;
     const i = this.wrap(Math.round(entry.progress));
-    const ahead = this.wrap(i + Math.round((6 + car.speed * .5) / this.stepSize));
-    const kink = this.curvature[ahead], straight = Math.abs(kink) < .004;
+    if (this.fork) this.decide(entry, i);
+    const way = this.ways[entry.way], { curvature } = way;
+    const ahead = this.wrap(i + Math.round((6 + car.speed * .5) / (way.gaps?.[i] ?? this.stepSize)));
+    const kink = curvature[ahead], straight = Math.abs(kink) < .004;
 
     // A new corner is a new chance to misjudge it.
-    const cornerId = Math.abs(this.curvature[this.wrap(i + 14)]) > .008 ? Math.floor(i / 60) : -1;
+    const cornerId = Math.abs(curvature[this.wrap(i + 14)]) > .008 ? Math.floor(i / 60) : -1;
     if (cornerId !== entry.corner) {
       entry.corner = cornerId;
       if (cornerId >= 0) {
@@ -304,18 +389,24 @@ export class Race {
     // Nobody waits for the player and nobody gets extra power, but drivers push harder when behind.
     const player = this.drivers[0];
     const deficit = clamp((player.progress - entry.progress) * this.stepSize / 160, -1, 1);
-    let desired = entry.pace[this.wrap(i + Math.round(car.speed * .05))] * entry.lapse * (1 + .025 * deficit);
+    let desired = entry.pace[entry.way][this.wrap(i + Math.round(car.speed * .05))] * entry.lapse * (1 + .025 * deficit);
+
+    // Away from the line a bend is tighter, and at the fork there is no wall on the outside to lean on.
+    if (this.fork) {
+      const off = clamp01(Math.abs(entry.lateral - way.line[i]) / 5);
+      desired = lerp(desired, Math.min(desired, entry.middle[entry.way][this.wrap(i + Math.round(car.speed * .05))] * entry.lapse), off);
+    }
 
     // ---- where the line would have us, and who is in the way
-    let lane = this.line[ahead];
-    const limit = this.room[ahead];
+    let lane = way.line[ahead];
+    const limit = way.room[ahead];
     let nearest = Infinity;
     let blocker: Entry | null = null, chaser: Entry | null = null, chase = Infinity;
     entry.passTimer = Math.max(0, entry.passTimer - dt);
     entry.coverTimer = Math.max(0, entry.coverTimer - dt);
     let low = -limit, high = limit;
     for (const other of this.drivers) {
-      if (other === entry) continue;
+      if (other === entry || (other.way !== entry.way && this.inFork(i) && this.inFork(this.wrap(Math.round(other.progress))))) continue;
       let gap = (other.progress - entry.progress) % this.count;
       if (gap > this.count / 2) gap -= this.count; else if (gap < -this.count / 2) gap += this.count;
       gap *= this.stepSize;
@@ -337,7 +428,7 @@ export class Race {
       if (entry.passTimer <= 0) {
         // Prefer the side with room, and the inside of the next bend.
         const roomLeft = limit - them, roomRight = them + limit;
-        const inside = Math.sign(kink || this.curvature[this.wrap(i + 40)]);
+        const inside = Math.sign(kink || curvature[this.wrap(i + 40)]);
         const score = (s: number) => (s > 0 ? roomLeft : roomRight) + (s === inside ? 1.2 * style.attack : 0)
           - Math.abs(them + s * 2.6 - entry.lateral) * .45;
         entry.passSide = score(1) > score(-1) ? 1 : -1;
@@ -358,10 +449,22 @@ export class Race {
     if (entry.finish !== null) { desired = Math.min(desired, 21); lane = -limit * .7; }
     if (low > high) low = high = (low + high) / 2;
     lane = clamp(lane, low, high);
+    if (way.hole) {
+      // An obstacle in the road: settle on a side in good time and stay with it. Every third time it is the side the line does not take.
+      const from = way.hole[i] ? i : this.nextHole(way.hole, i, Math.round((40 + car.speed * 2.2) / this.stepSize));
+      if (from < 0) entry.keep = 0;
+      else {
+        if (!entry.keep) {
+          const usual = Math.sign(way.line[from]) || 1;
+          entry.keep = Math.abs(entry.lateral) > 2.5 ? Math.sign(entry.lateral) : (entry.id + entry.times.length) % 3 ? usual : -usual;
+        }
+        lane = entry.keep * clamp(lane * entry.keep, Math.max(3.4, way.hole[ahead]), limit);
+      }
+    }
     entry.lane = moveTowards(entry.lane, lane, dt * (2.2 + car.speed * .055));
 
     // ---- steering: aim at a point down the road, converted through the wheelbase
-    const goal = this.at(ahead, entry.lane);
+    const goal = this.at(way, ahead, entry.lane);
     const dx = goal.x - car.x, dz = goal.z - car.z, reach = Math.max(5, Math.hypot(dx, dz));
     const error = angleDelta(car.yaw, Math.atan2(dx, dz));
     const base = car.spec.frontAxle + car.spec.rearAxle;
@@ -401,42 +504,70 @@ export class Race {
       controls.brake = 1;
       controls.handbrake = false;
     }
-    const run = this.runway(i);
+    const run = this.runway(i, curvature);
     controls.nitro = run > 95 && car.speed > 22 && over < -3 && loose < .1 && nearest > 14
       && car.nitroCharge > (car.nitroActive ? .02 : style.reserve * (entry.passed > this.laps * GATES - 8 ? 0 : 1) + .12);
     return controls;
   }
 
+  /** Where the next obstacle in the road begins, or -1 when there is none within so many points. */
+  private nextHole(hole: number[], i: number, reach: number): number {
+    for (let n = 1; n <= reach; n++) if (hole[this.wrap(i + n)]) return this.wrap(i + n);
+    return -1;
+  }
+
   /** Metres of near-straight road ahead. */
-  private runway(i: number): number {
+  private runway(i: number, curvature: Float32Array): number {
     let n = 0;
-    while (n < 60 && Math.abs(this.curvature[this.wrap(i + n)]) < .006) n++;
+    while (n < 60 && Math.abs(curvature[this.wrap(i + n)]) < .006) n++;
     return n * this.stepSize;
+  }
+
+  private inFork(i: number): boolean { return !!this.fork && i > this.fork.from && i < this.fork.to; }
+
+  /** Once a lap, well before the shortcut, a driver makes up their mind about it. */
+  private decide(entry: Entry, i: number): void {
+    const { from } = this.fork!, lap = Math.floor(entry.progress / this.count);
+    if (i < from - 60 || i > from - 4 || entry.decided === lap) return;
+    entry.decided = lap;
+    entry.way = entry.finish === null && entry.random() < .12 + .36 * entry.style.attack ? 1 : 0;
+  }
+
+  private nearest({ route }: Way, car: CarPhysics, about: number, far: number): { best: number; at: number } {
+    let best = Infinity, at = about;
+    for (let n = about - far; n <= about + far; n++) {
+      const p = route[this.wrap(n)];
+      const dist = (p.x - car.x) ** 2 + (p.z - car.z) ** 2;
+      if (dist < best) { best = dist; at = n; }
+    }
+    return { best, at };
   }
 
   /** Find a car's place along the lap by looking a short way either side of where it was. */
   private locate(entry: Entry): { best: number; angle: number } {
     const { car } = entry;
     const previous = Math.floor(entry.progress);
-    let best = Infinity;
-    let at = previous;
     // A car that cut across country may be nearer another part of the lap altogether.
     const far = this.mode === 'roam' && Math.abs(entry.lateral) > 40 ? this.count / 2 : 5;
-    for (let n = previous - far; n <= previous + far; n++) {
-      const p = this.route[this.wrap(n)];
-      const dist = (p.x - car.x) ** 2 + (p.z - car.z) ** 2;
-      if (dist < best) { best = dist; at = n; }
+    let { best, at } = this.nearest(this.ways[entry.way], car, previous, far);
+    if (this.fork) {
+      if (this.inFork(this.wrap(previous))) {
+        // Whoever is plainly on the other road is going that way, whatever the plan was.
+        const other = this.nearest(this.ways[1 - entry.way], car, previous, 18);
+        // A rival running wide where they split still means to go the way they chose, until they are well into the other.
+        if (best > 20 && other.best < best * .4 && (!entry.id || this.wrap(previous) >= this.fork.parts || (best > 130 && other.best < 12))) { entry.way = 1 - entry.way; ({ best, at } = other); }
+      } else if (entry.way && this.wrap(previous) >= this.fork.to) entry.way = 0;
     }
-    const point = this.route[this.wrap(at)];
-    const angle = this.headings[this.wrap(at)];
+    const way = this.ways[entry.way], point = way.route[this.wrap(at)];
+    const angle = way.headings[this.wrap(at)];
     const dx = car.x - point.x, dz = car.z - point.z;
     entry.lateral = dx * Math.cos(angle) - dz * Math.sin(angle);
-    entry.progress = at + clamp((dx * Math.sin(angle) + dz * Math.cos(angle)) / this.stepSize, -.65, .65);
+    entry.progress = at + clamp((dx * Math.sin(angle) + dz * Math.cos(angle)) / (way.gaps?.[this.wrap(at)] ?? this.stepSize), -.65, .65);
     return { best, angle };
   }
 
   private measure(entry: Entry, dt: number) {
-    const { car } = entry, { best, angle } = this.locate(entry);
+    const { car } = entry, { best, angle } = this.locate(entry), reach = this.venue.reach ?? 13;
     if (this.venue.lost?.(car.x, car.z)) { this.recover(entry); return; }
     const backwards = Math.abs(angleDelta(angle, car.yaw)) > 1.7;
     if (entry.id) {
@@ -444,10 +575,10 @@ export class Race {
       else entry.stuck = car.vLong < 2 || backwards ? entry.stuck + dt : 0;
       if (car.vLong > 8) entry.backed = false;
       // Nose against something: back out once before giving up.
-      if (entry.stuck > .7 && !backwards && !entry.backed) { entry.back = 2; entry.backed = true; }
-      if (entry.stuck > 2.2 || best > 225) { this.recover(entry); return; }
+      if (entry.stuck > .7 && !backwards && !entry.backed) { entry.back = 1.3; entry.backed = true; }
+      if (entry.stuck > 2.2 || best > (reach + 2) ** 2) { this.recover(entry); return; }
     } else this.wrongWay = backwards && car.vLong > 4 ? this.wrongWay + dt : 0;
-    if (entry.finish !== null || best > 169 || entry.progress < (entry.passed + 1) * this.count / GATES) return;
+    if (entry.finish !== null || best > reach ** 2 || entry.progress < (entry.passed + 1) * this.count / GATES) return;
     entry.passed++;
     let lapDone = false;
     if (entry.passed % GATES === 0 || (this.mode === 'sprint' && entry.passed === 10)) {
@@ -483,7 +614,7 @@ export class Race {
   /** The bend a co-driver would call out now, if there is one close enough to matter. */
   private nextBend(): RaceView['bend'] {
     const { bends, length } = this.venue, me = this.drivers[0];
-    if (!bends || this.wrongWay > .6 || Math.abs(me.lateral) > 14) return undefined;
+    if (!bends || me.way || this.wrongWay > .6 || Math.abs(me.lateral) > 14) return undefined;
     const here = (this.origin + me.progress * this.stepSize) % length, seen = 70 + me.car.speed * 3.4;
     let found: RaceView['bend'], nearest = seen;
     for (const b of bends) {
@@ -499,7 +630,7 @@ export class Race {
       mode: this.mode, countdown: this.countdown, elapsed: player.finish ?? this.elapsed,
       lap: Math.min(this.laps, player.times.length + 1), laps: this.laps,
       checkpoint: this.wrongWay > .6 ? 'Wrong way' : this.elapsed < this.until ? this.message : player.car.draft > .6 ? 'Slipstream' : '',
-      manual: player.car.manual, finished: this.finished, route: this.mode === 'sprint' ? this.sprintRoute : this.route,
+      manual: player.car.manual, finished: this.finished, route: this.mode === 'sprint' ? this.sprintRoute : this.route, branch: this.venue.branch?.points,
       bend: this.nextBend(), remaining: Math.max(0, (this.mode === 'sprint' ? this.sprintRoute.length : this.laps * this.count) - player.progress) * this.stepSize,
       racers: this.order().map(({ car, id, progress, times, finish }) => ({
         name: this.field[id].name, x: car.x, z: car.z, yaw: car.yaw, player: id === 0,
@@ -513,7 +644,7 @@ export class Race {
 
 /** Three overlapping circles approximate each hull. The deepest contact gets one impulse, off-centre hits spin the car. */
 function collide(a: CarPhysics, b: CarPhysics) {
-  if (Math.abs(a.x - b.x) > 5 || Math.abs(a.z - b.z) > 5) return;
+  if (Math.abs(a.x - b.x) > 5 || Math.abs(a.z - b.z) > 5 || Math.abs(a.deck - b.deck) > 3) return;
   let nx = 0, nz = 0, depth = 0, armA = 0, armB = 0;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     const dx = a.x - b.x + 1.33 * (i * Math.sin(a.yaw) - j * Math.sin(b.yaw));

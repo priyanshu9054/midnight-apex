@@ -1,5 +1,5 @@
 /**
- * Headless race: eight cars, three laps, no graphics. Run with: npm run sim:race, with -- island for the island stage,
+ * Headless race: eight cars, three laps, no graphics. Run with: npm run sim:race, with -- island for the island stage or -- arena for Harbor Eight,
  * and with the name of a car, such as -- supra, to see the field when the player brings that one. A number draws a different set of rivals.
  * The player's car is driven by the same code as the rivals so the field can be judged as a whole.
  */
@@ -10,10 +10,11 @@ import { Race } from '../src/core/Race';
 import { lineup } from '../src/core/roster';
 import { buildCircuit } from '../src/world/circuit';
 import { buildStage } from '../src/world/island/stage';
+import { buildStage as buildArena } from '../src/world/arena/stage';
 
 declare const process: { argv: string[] };
 const DT = 1 / live.sim.hz;
-const circuit = process.argv.includes('island') ? buildStage() : buildCircuit();
+const circuit = process.argv.includes('island') ? buildStage() : process.argv.includes('arena') ? buildArena() : buildCircuit();
 const mine = process.argv.slice(2).find((a): a is keyof typeof SPECS => a in SPECS) ?? 'r34';
 // The same number always draws the same rivals.
 let seed = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) ?? 1);

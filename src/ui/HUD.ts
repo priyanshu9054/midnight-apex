@@ -2,6 +2,7 @@ import { live } from '../config/tuning';
 import { clamp01 } from '../util/math';
 import { READY, type RaceEvent } from '../core/Race';
 import type { CarSpec } from '../car/specs';
+import { Chart, pathOf, type ChartFacts } from './Chart';
 import './hud.css';
 
 export interface RaceView {
@@ -13,7 +14,9 @@ export interface RaceView {
   checkpoint: string;
   finished: boolean;
   manual: boolean;
-  route: { x: number; z: number }[];
+  route: { x: number; z: number; /** Height, where the track has any. */ y?: number }[];
+  /** A second way round part of the lap. */
+  branch?: { x: number; y?: number; z: number }[];
   /** The bend coming up, for maps with a co-driver. Side 1 is left. */
   bend?: { distance: number; side: number; radius: number; length: number };
   /** Metres to the finish. */
@@ -41,7 +44,10 @@ export interface HudState {
   timeSeconds: number;
   race?: RaceView;
   /** Which map this is, and what it is like out there. */
-  place: { title: string; local: string; sky: string; surface?: string; other: string };
+  place: { title: string; local: string; sky: string; surface?: string; other: string;
+    /** Named part of the track the player is in. */ sector?: string; /** The weather can be changed. */ weather?: boolean; /** Free drive takes the place of the sprint. */ roams?: boolean };
+  /** More for the big map to show. */
+  chart?: ChartFacts;
   /** What the race announced since the last update. */
   events: readonly RaceEvent[];
 }
@@ -134,17 +140,17 @@ function drawRoute(ctx: CanvasRenderingContext2D, race: RaceView, speed: number)
   const scale = 1.85 - 1.35 * clamp01(speed / 135);
   ctx.transform(-cos * scale, -sin * scale, sin * scale, -cos * scale, 0, 0);
   ctx.translate(-player.x, -player.z);
-  ctx.beginPath();
-  for (const p of race.route) ctx.lineTo(p.x, p.z);
-  if (race.mode !== 'sprint') ctx.closePath();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#060914';
-  ctx.lineWidth = 11 / scale;
-  ctx.stroke();
-  ctx.strokeStyle = '#e3ebf3';
-  ctx.lineWidth = 5.5 / scale;
-  ctx.stroke();
+  const line = (path: Path2D, color: string, width: number) => { ctx.strokeStyle = color; ctx.lineWidth = width / scale; ctx.stroke(path); };
+  if (race.branch && race.mode !== 'sprint') {
+    const short = pathOf(race.branch, false);
+    line(short, '#060914', 9);
+    line(short, '#31b8ff', 4);
+  }
+  const path = pathOf(race.route, race.mode !== 'sprint');
+  line(path, '#060914', 11);
+  line(path, '#e3ebf3', 5.5);
 
   const finish = race.mode !== 'sprint' ? race.route[0] : race.route[race.route.length - 1];
   ctx.beginPath();
@@ -213,6 +219,8 @@ export class HUD {
   private finishedAt = 0;
 
   private readonly dial: Dial;
+  /** The whole track, over the race. */
+  readonly chart = new Chart();
 
   constructor({ limiter, shiftUp }: Pick<CarSpec, 'limiter' | 'shiftUp'>, parent: HTMLElement = document.body) {
     this.dial = { max: Math.ceil((limiter + 100) / 1000) * 1000, shift: shiftUp };
@@ -252,7 +260,7 @@ export class HUD {
       </div>
       <div id="hud-drift"></div>
       <div id="hud-slip" aria-hidden="true">${slipGauge()}<span id="hud-cue"></span></div>
-      <div id="hud-start"><span><kbd>W</kbd> Start race</span><span><kbd>B</kbd> <span id="hud-switch"></span></span><span><kbd>G</kbd> <span id="hud-other"></span></span><span><kbd>V</kbd> Garage</span><span><kbd>H</kbd> Tracks</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>Esc</kbd> Controls</span></div>
+      <div id="hud-start"><span><kbd>W</kbd> Start race</span><span><kbd>B</kbd> <span id="hud-switch"></span></span><span><kbd>G</kbd> <span id="hud-other"></span></span><span><kbd>V</kbd> Garage</span><span><kbd>H</kbd> Tracks</span><span><kbd>Tab</kbd> Map</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>Esc</kbd> Controls</span></div>
       <div id="hud-track-help">${controls}</div>
       <div id="hud-results" class="veil" hidden>
         <div class="sheet">
@@ -267,13 +275,14 @@ export class HUD {
           <h2>Paused</h2>
           <div class="keys">${controls}
             <span><kbd>M</kbd> Transmission</span><span><kbd>Q / E</kbd> Shift down / up</span>
-            <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
+            <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><span class="race-only"><kbd>Tab</kbd> Full map</span><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
             <p class="how">To drift: steer, tap <kbd>Space</kbd> and stay on the gas. Steer in for more angle, steer out for less, and keep the arrow in the green.</p>
             <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, BedoyaCamilo, Nick Broad, shindedhirendra780, Emmanual Robinson Jr., mk2design, CC BY 4.0</p>
         </div>
           <div><kbd>Esc</kbd> Resume</div>
         </div>
       </div>`;
+    this.root.appendChild(this.chart.root);
     parent.appendChild(this.root);
     for (const node of this.root.querySelectorAll('[id]')) this.elements.set(node.id.slice(4), node);
     this.map = this.get<HTMLCanvasElement>('map').getContext('2d')!;
@@ -315,8 +324,9 @@ export class HUD {
     const stage = race?.mode === 'circuit' && race.laps === 1;
     this.write('mode', !race ? 'Session' : race.mode === 'roam' ? 'Free drive' : race.mode === 'sprint' ? 'Sprint' : stage ? 'To go' : 'Lap');
     this.write('lap', race?.mode !== 'circuit' ? '' : stage ? `${(race.remaining / 1000).toFixed(1)} km` : `${race.lap} / ${race.laps}`);
-    this.write('outside', s.place.surface ? `${s.place.sky}  ·  ${s.place.surface}` : '');
-    this.root.classList.toggle('open', !!s.place.surface);
+    this.write('outside', s.place.sector ?? (s.place.surface ? `${s.place.sky}  ·  ${s.place.surface}` : ''));
+    this.root.classList.toggle('open', !!s.place.weather);
+    this.root.classList.toggle('charting', this.chart.open && !!race && !results);
     this.root.classList.toggle('roaming', race?.mode === 'roam');
     if (!race) {
       this.write('message', '');
@@ -335,7 +345,7 @@ export class HUD {
     this.write('card-line', `${stage ? `${(race.remaining / 1000).toFixed(1)} km` : race.mode === 'circuit' ? `${race.laps} laps` : 'One way'}  ·  ${race.racers.length} drivers  ·  ${s.place.sky}`);
     this.callOut(race);
     this.announce(s, race);
-    this.write('switch', race.mode !== 'circuit' ? 'Circuit' : s.place.surface ? 'Free drive' : 'Sprint');
+    this.write('switch', race.mode !== 'circuit' ? 'Circuit' : s.place.roams ? 'Free drive' : 'Sprint');
     const position = race.racers.findIndex(driver => driver.player) + 1;
     if (results) {
       this.showResults(race, position);
@@ -348,7 +358,8 @@ export class HUD {
     this.get('message').classList.toggle('signal', !!signal);
     this.write('message', signal || race.checkpoint);
     this.updateStandings(race);
-    drawRoute(this.map, race, speed);
+    if (this.chart.open) this.chart.draw(race, s.place.title, s.place.local, s.chart);
+    else drawRoute(this.map, race, speed);
   }
 
   /** A line above the map: the song that just started, or a setting that changed. */

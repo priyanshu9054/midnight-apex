@@ -8,7 +8,7 @@ The game opens on a start screen: type your name the first time, pick a track fr
 picture, then choose a car in the garage. The name shows in the running order and the
 results; `C` on the start screen changes it, and it is only kept in your browser.
 `H` brings you back to the tracks, `V` to the garage, and `G` jumps straight to the
-other track.
+next track.
 
 In the garage you choose the car, one of 15 paints, and plain paint or one of seven
 sets of graphics. Nine cars also have a signature look of their own, and the Charger,
@@ -24,6 +24,13 @@ rivals share them out, and seven turn up for each race, so the grid is different
 - **Aoba Island**, open country by day: one 5.7 km stage over hills, coast, a village
   and an earth road, with corner callouts, plus free drive with no rivals or clock.
   `T` changes the weather: clear evening, heavy rain, northern lights, morning.
+- **Harbor Eight**, a container port by night: a 3.02 km lap that starts in an underground
+  garage, runs 550 m flat out, turns back through a dockyard, climbs over its own straight
+  on a 1.2 km bridge and sweeps down again. A warehouse in the dockyard is a narrow way
+  through: 74 m shorter, 8.5 m wide. Two-lap races, or free drive.
+
+`Tab` opens a map of the whole track while you drive: every rival, the shortcut, the way
+round and a scale.
 
 > **Before you publish it:** the cars are real models with real names and badges.
 > See [CREDITS.md](CREDITS.md) for the credits you must keep and what the
@@ -41,15 +48,16 @@ Other scripts:
 ```bash
 npm run build        # typecheck + production build
 npm run sim          # headless check of acceleration, braking, cornering and drifting
-npm run sim:race     # headless eight-car race with nobody at the wheel (add -- and any of: island, a car such as supra, a number for other rivals)
+npm run sim:race     # headless eight-car race with nobody at the wheel (add -- and any of: island, arena, a car such as supra, a number for other rivals)
+npm run check:arena  # measures Harbor Eight: lengths, widths, bends, gaps, walls, bridge clearance
 node art/scripts/make_music.mjs  # re-render the soundtrack (macOS)
 node tools/smoke.mjs # drives the game in real Chrome, screenshots to shots/
 ```
 
 URL options: `?quality=low|medium|high` (default `high`) and
-`?scene=street|island|track`, which skips the start screen and the garage and uses
+`?scene=street|island|arena|track`, which skips the start screen and the garage and uses
 your last car. The test track is the
-controlled environment used to measure handling; the street and the island are the game.
+controlled environment used to measure handling; the other three are the game.
 
 ## Controls
 
@@ -65,13 +73,14 @@ controlled environment used to measure handling; the street and the island are t
 | Automatic / manual gearbox | `M` | — |
 | Shift down / up | `Q` / `E` | — |
 | Reset car, or restart before the start and after the finish | `R` | Back |
-| Switch event: circuit / sprint, or race / free drive on the island | `B` | — |
+| Map of the whole track | `Tab` | D-pad up |
+| Switch event: circuit / sprint on Bayside, race / free drive on the other two | `B` | — |
 | Change your name on the start screen | `C`, or click it | — |
 | Choose a track on the start screen | `←` `→` or `A` `D`, then `Enter`, or the mouse | Left stick or D-pad, then A |
 | Garage: car, paint, graphics | `←` `→`, `↑` `↓`, `X`, or the mouse | Left stick or D-pad, X / Y |
 | Garage: turn the car, drive, back to the tracks | drag, `Enter`, `Esc` | Right stick, A, B |
 | Back to the start screen, or to the garage | `H`, `V` | — |
-| Switch track: Bayside / Aoba Island | `G` | — |
+| Next track | `G` | — |
 | Change the weather (island) | `T` | — |
 | Pause | `Esc` | Start |
 | All sound on / off | `F` | — |
@@ -100,8 +109,8 @@ Nothing holds the angle for you. Keep turning in and the car goes past 60° and 
 which loses the points, as does a hard hit. Straighten up and they are yours. Two drifts
 within about a second count as one chain.
 
-To race to your own songs, put them in [my-music/](my-music/README.md); they
-replace the game's two tracks.
+The game has six tracks of its own, from Latin club to drift phonk, eurobeat and drum and
+bass. Put your own songs in [my-music/](my-music/README.md) and they play first.
 
 ## How it is put together
 
@@ -113,7 +122,8 @@ src/
     Game.ts            fixed 120 Hz physics loop with render interpolation
     Race.ts, roster.ts countdown, laps, positions and the AI drivers
     driver.ts          the player's name
-    Renderer.ts        quality presets, adaptive resolution, film grade
+    Renderer.ts        quality presets and film grade
+    Pace.ts            when to lower the resolution to keep the frames even, and when not to
     PostFx.ts          one HDR frame, glow, finishing pass
     MotorAudio.ts      when and how cars, crowd and collisions sound (engine-voice.js)
     Music.ts           the soundtrack and your own songs
@@ -145,8 +155,17 @@ src/
       flora.ts         grass and trees
       roadside.ts      village, power lines, rails, flags, arrow boards, people
       air.ts, Rain.ts  sun, sky, haze and the four kinds of day
-  ui/                  start screen (TrackMenu.ts), garage (GarageMenu.ts), HUD, tuning panel
-tools/                 physics and race simulations, Chrome smoke test, car viewer
+    arena/             Harbor Eight
+      arena_layout.json  waypoints, heights, widths, zones, shortcut and spawn
+      layout.ts        the curves through them, and the walls
+      stage.ts         what stops a car, on the ground and on the bridge
+      road.ts, kit.ts  road, barriers, bridge deck, wet asphalt, and the baked lamp light
+      landmarks.ts     garage, gantries, divider, warehouse, bridge, arrow boards, crowds
+      props.ts, loose.ts  lamps, fences, containers, cranes, and cones that fly
+      harbor.ts, lights.ts, signs.ts  quay, sea and skyline, glows, signs
+  ui/                  start screen (TrackMenu.ts), garage (GarageMenu.ts), HUD, map (Chart.ts), tuning panel
+tools/                 physics and race simulations, track checks, Chrome smoke test, car viewer
+docs/arena-map.svg     plan of Harbor Eight with heights, zones and turn radii (tools/arena-map.ts)
 art/                   Blender sources and scripts (see art/README.md)
 my-music/              your own songs, never committed or built
 ```
@@ -174,7 +193,8 @@ occlusion are baked or painted under the cars, not computed in screen space.
 
 Presets: `low` drops the mirror, glow and shadows; `medium` and `high` differ in
 resolution, mirror size and particle count. When frames run late the game lowers
-its resolution, and takes it back if that does not help.
+its resolution, and takes it back if that does not help. Only the picture inside changes
+size, never the canvas, because resizing that stalls the browser.
 
 ## Assets
 

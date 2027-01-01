@@ -2,7 +2,7 @@ import { live } from '../config/tuning';
 import type { DriverInput } from '../car/CarPhysics';
 import { clamp01 } from '../util/math';
 
-export type ActionName = 'camera' | 'reset' | 'pause' | 'tuning' | 'mute' | 'manual' | 'upshift' | 'downshift' | 'event' | 'start' | 'song' | 'music' | 'louder' | 'quieter' | 'carLouder' | 'carQuieter' | 'weather' | 'map' | 'menu' | 'garage';
+export type ActionName = 'camera' | 'reset' | 'pause' | 'tuning' | 'mute' | 'manual' | 'upshift' | 'downshift' | 'event' | 'start' | 'song' | 'music' | 'louder' | 'quieter' | 'carLouder' | 'carQuieter' | 'weather' | 'map' | 'menu' | 'garage' | 'chart';
 
 /**
  * Keyboard + gamepad. Raw axes only — the smoothing that gives the steering its
@@ -71,6 +71,7 @@ export class Input {
       case 'KeyG': this.pressed.add('map'); break;
       case 'KeyH': this.pressed.add('menu'); break;
       case 'KeyV': this.pressed.add('garage'); break;
+      case 'Tab': this.pressed.add('chart'); e.preventDefault(); break;
       case 'KeyF':
         this.pressed.add('mute');
         break;
@@ -135,6 +136,7 @@ export class Input {
       this.padEdge(pad, 3, 'camera'); // Y / triangle
       this.padEdge(pad, 8, 'reset'); // back / share
       this.padEdge(pad, 9, 'pause'); // start / options
+      this.padEdge(pad, 12, 'chart'); // up on the D-pad
     }
 
     return d;

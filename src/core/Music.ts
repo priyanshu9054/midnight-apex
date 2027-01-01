@@ -9,10 +9,15 @@ interface Song {
   intro?: number;
 }
 
-const OWN: Song[] = [
-  { title: 'Harbor Heat', url: `${import.meta.env.BASE_URL}music/harbor-heat.m4a` },
-  { title: 'Rain on the Wangan', url: `${import.meta.env.BASE_URL}music/rain-on-the-wangan.m4a` },
-];
+/** The game's own tracks, all made to the same loudness. */
+const OWN: Song[] = ['Harbor Heat', 'Sodium Lights', 'Redline Romance', 'Rain on the Wangan', 'Pier Eight', 'Night Ferry']
+  .map(title => ({ title, url: `${import.meta.env.BASE_URL}music/${title.toLowerCase().replaceAll(' ', '-')}.m4a`, level: 1 }));
+
+function shuffled<T>(list: readonly T[]): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
 const STORE = 'midnight-apex.music';
 /** Loudness of the game's own tracks, in dB. */
 const LOUDNESS = -14;
@@ -81,7 +86,6 @@ export class Music {
       console.warn(`[music] cannot play ${this.songs[this.index]?.title}`);
       // Skip a broken file, but stop once every song has failed in a row.
       if (++this.failures < this.songs.length) this.next();
-      else if (this.songs !== OWN) { this.songs = OWN; this.index = -1; this.failures = 0; this.next(); }
     });
     addEventListener('pagehide', () => {
       try { sessionStorage.setItem(PLACE, JSON.stringify({ url: this.songs[this.index]?.url, at: this.element.currentTime })); } catch { /* it starts over instead */ }
@@ -95,11 +99,10 @@ export class Music {
       try {
         const names: string[] = await (await fetch('/my-music/')).json();
         mine = names.map(name => ({ title: name.replace(/\.[^.]+$/, ''), url: `/my-music/${encodeURIComponent(name)}` }));
-        for (let i = mine.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [mine[i], mine[j]] = [mine[j], mine[i]]; }
       } catch (error) { console.warn('[music] could not read my-music', error); }
     }
-    // Your own songs replace the game's; a single one plays on repeat.
-    this.songs = mine.length ? mine : OWN;
+    // Your own songs come first, and the game's follow.
+    this.songs = [...shuffled(mine), ...shuffled(OWN)];
     let place: { url?: string; at?: number } = {};
     try { place = JSON.parse(sessionStorage.getItem(PLACE) ?? '{}') ?? {}; } catch { /* start from the top */ }
     const last = this.songs.findIndex(s => s.url === place.url);
@@ -116,7 +119,7 @@ export class Music {
     if (!this.songs.length) return;
     this.index = (this.index + 1) % this.songs.length;
     this.element.src = this.songs[this.index].url;
-    if (this.songs !== OWN) void study(this.songs[(this.index + 1) % this.songs.length]);
+    void study(this.songs[(this.index + 1) % this.songs.length]);
     if (this.on) { this.play(); this.announce(); }
   }
 

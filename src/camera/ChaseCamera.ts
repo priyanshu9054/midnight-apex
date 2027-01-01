@@ -13,7 +13,7 @@ export interface CameraState {
   impact: number;
   /** Forward acceleration in m/s². Pushes the camera back and pulls it in under braking. */
   aLong: number;
-  /** Tyres on rough ground or kerbs shake the view. */
+  /** 0 on tarmac to 1 on grass: loose ground makes the view tremble a little. */
   rough: number;
 }
 
@@ -34,6 +34,10 @@ export class ChaseCamera {
   private fov = live.camera.fovBase;
   private shake = 0;
   private knock = 0;
+  /** Impact as it was a frame ago. */
+  private felt = 0;
+  /** Lie of the land under the camera, smoothed. */
+  private readonly land = { set: false, height: 0, target: 0, pitch: 0 };
   private stretch = 0;
   private tilt = 0;
   private time = 0;
@@ -50,7 +54,8 @@ export class ChaseCamera {
   reset(snapshot: CarSnapshot): void {
     this.velocity.set(0, 0, 0);
     this.yaw = snapshot.yaw;
-    this.stretch = this.tilt = this.knock = this.shake = 0;
+    this.stretch = this.tilt = this.knock = this.shake = this.felt = 0;
+    this.land.set = false;
     const { distance, height, lookAhead, lookHeight } = live.camera;
     const sx = Math.sin(this.yaw);
     const sz = Math.cos(this.yaw);
@@ -63,7 +68,9 @@ export class ChaseCamera {
     const c = live.camera;
     const speedT = clamp01(s.speed / live.engine.maxSpeed);
     this.time += dt;
-    this.knock = Math.max(damp(this.knock, 0, 7, dt), state.impact);
+    // Only a fresh blow rocks the view. Leaning on a wall or a rival for a while does not keep it rocking.
+    this.knock = Math.max(damp(this.knock, 0, 6, dt), state.impact > this.felt + .05 ? state.impact : 0);
+    this.felt = state.impact;
     this.tilt = damp(this.tilt, s.roll * .35 + Math.sin(state.slipAngle) * c.driftTilt, 5, dt);
 
     if (this.mode !== 'chase') {
@@ -174,15 +181,30 @@ export class ChaseCamera {
   /** Small rotations read as vibration without the car sliding about in frame. */
   private applyShake(dt: number, speedT: number, state: CameraState, scale: number): void {
     const c = live.camera;
-    const target = c.shakeNitro * state.nitro + c.shakeSpeed * speedT ** 2.4 + state.rough * .3 * clamp01(speedT * 4);
+    const target = c.shakeNitro * state.nitro + c.shakeSpeed * speedT ** 2.4 + c.shakeRough * state.rough * clamp01(speedT * 3);
     this.shake = damp(this.shake, target, 10, dt);
     const t = this.time, k = this.shake * scale, hit = this.knock * this.knock * scale;
     if (k + hit < 1e-4) return;
     const n = (f: number, p: number) => Math.sin(t * f + p) * .6 + Math.sin(t * f * 1.73 + p * 2.1) * .4;
-    this.camera.rotateX(n(43, 0) * k * .075 + n(29, 1) * hit * .045);
-    this.camera.rotateY(n(37, 2) * k * .065 + n(23, 4) * hit * .05);
-    this.camera.rotateZ(n(31, 5) * k * .05 + n(19, 3) * hit * .06);
-    this.camera.position.y += n(51, 1) * k * .10 + n(33, 2) * hit * .12;
+    this.camera.rotateX(n(31, 0) * k * .075 + n(21, 1) * hit * .018);
+    this.camera.rotateY(n(26, 2) * k * .05 + n(17, 4) * hit * .018);
+    this.camera.rotateZ(n(22, 5) * k * .04 + n(14, 3) * hit * .022);
+    this.camera.position.y += n(34, 1) * k * .10 + n(23, 2) * hit * .05;
+  }
+
+  /**
+   * Lift and tip the view with the land. `height` is under the camera and `pitch` under the car. The slope the car is
+   * already climbing is followed exactly; whatever comes as a surprise, such as a verge or a bump, is eased into.
+   */
+  settle(dt: number, height: number, pitch: number, speed: number): void {
+    const l = this.land;
+    if (!l.set) { l.set = true; l.target = l.height = height; l.pitch = pitch; }
+    const surprise = height - l.target + Math.tan(pitch) * speed * dt;
+    l.height = height + (l.height - l.target - surprise) * Math.exp(-9 * dt);
+    l.target = height;
+    l.pitch = damp(l.pitch, pitch, 7, dt);
+    this.camera.position.y += l.height;
+    this.camera.rotateX(l.pitch);
   }
 
   private setFov(dt: number, target: number): void {

@@ -161,7 +161,8 @@
   white-space: nowrap;
 }
 #menu .title i { font-size: .46em; color: #ff5aa6; vertical-align: .12em; }
-#menu .track:last-child .title i { color: #ffc53d; }
+#menu .track:nth-child(2) .title i { color: #ffc53d; }
+#menu .track:nth-child(3) .title i { color: #58d6ff; }
 #menu .facts { display: flex; flex-wrap: wrap; gap: .2em 1.5em; font-size: 1.2em; }
 #menu .go { margin-top: .5em; font-size: 1.35em; text-transform: uppercase; color: #41dfff; opacity: 0; transition: opacity .3s; }
 #menu .on .go { opacity: 1; }
@@ -223,6 +224,16 @@
   #menu .track:last-child .about { bottom: calc(var(--edge) + 2.4em); }
   #menu .track::after { inset: 25% 0 0; }
   #menu .title { font-size: clamp(30px, 10vw, 76px); }
+}
+/* Side by side, only the chosen track is wide enough for everything; the others keep their name. */
+@media (min-aspect-ratio: 1/1) {
+  #menu .about { grid-template-columns: minmax(0, 1fr); }
+  #menu .title { font-size: clamp(19px, 2.3vw, 60px); transition: font-size .5s cubic-bezier(.2, .75, .2, 1); }
+  #menu .title i { display: block; margin-top: .25em; font-size: max(.46em, 13px); }
+  #menu .track.on .title, #menu.chosen .track .title { font-size: clamp(28px, min(3.7vw, 9vh), 92px); }
+  #menu .mood, #menu .facts { opacity: 0; white-space: nowrap; transition: opacity .3s; }
+  #menu .facts { flex-wrap: nowrap; }
+  #menu .track.on .mood, #menu .track.on .facts { opacity: 1; white-space: normal; flex-wrap: wrap; }
 }
 /* No room between the title and the prompt: the name goes under them. */
 @media (max-width: 760px) {

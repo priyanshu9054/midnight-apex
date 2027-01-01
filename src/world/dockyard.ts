@@ -11,8 +11,8 @@ import { mergeAll, type Frame } from './roadkit';
  */
 
 // 40ft and 20ft ISO containers, in metres.
-const LONG = { l: 12.19, w: 2.44, h: 2.59 };
-const SHORT = { l: 6.06, w: 2.44, h: 2.59 };
+export const LONG = { l: 12.19, w: 2.44, h: 2.59 };
+export const SHORT = { l: 6.06, w: 2.44, h: 2.59 };
 
 const CONTAINER_COLOURS = [
   0x9c3326, 0x1d5f6b, 0x234a85, 0xb5641c, 0x3f4650, 0x2c6b4a, 0x7a2f3e, 0x8a8f96,
@@ -95,7 +95,7 @@ export function buildContainerYard(
 }
 
 /** Bake repeating pressed-steel folds and stencils into the shared box material. */
-function containerPaint() {
+export function containerPaint() {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 256;
@@ -128,7 +128,7 @@ function containerPaint() {
   return texture;
 }
 
-function containerGeometry(spec: { l: number; w: number; h: number }): THREE.BufferGeometry {
+export function containerGeometry(spec: { l: number; w: number; h: number }): THREE.BufferGeometry {
   const body = new THREE.BoxGeometry(spec.l,spec.h-.12,spec.w);
   const uv = body.attributes.uv;
   for (let i = 0; i < 16; i++) uv.setX(i,uv.getX(i)*.12+.56);

@@ -53,9 +53,10 @@ rebadge the cars before publishing the game.**
 
 ## Music and sound
 
-- `public/music/harbor-heat.m4a` and `public/music/rain-on-the-wangan.m4a` are
-  original. `art/scripts/make_music.mjs` holds every note and synthesises every
-  sound; no samples are used.
+- The six tracks in `public/music/` (Harbor Heat, Sodium Lights, Redline Romance,
+  Rain on the Wangan, Pier Eight, Night Ferry) are original.
+  `art/scripts/make_music.mjs` holds every note and synthesises every sound; no
+  samples are used.
 - Engines, tyres, crowd, collisions and signals are synthesised while you play
   (`src/core/MotorAudio.ts`, `src/core/engine-voice.js`).
 - Songs you put in `my-music/` are yours to license. They are ignored by git and

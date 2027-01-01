@@ -24,6 +24,8 @@ export interface CarSnapshot {
   steerAngle: number;
   wheelSpin: number;
   speed: number;
+  /** Height of the road the car is on, for maps where roads cross. */
+  deck: number;
   /** Suspension compression at each wheel in metres: FL, FR, RL, RR. */
   travel: [number, number, number, number];
 }
@@ -40,6 +42,8 @@ export interface CollisionWorld {
     halfLength: number,
     halfWidth: number,
     out: { nx: number; nz: number; depth: number },
+    /** Height of the road the car is on, for maps where one road crosses another. */
+    level?: number,
   ): boolean;
 }
 
@@ -63,6 +67,8 @@ export class CarPhysics {
   slope = 0;
   rolling = 0;
   loose = 0;
+  /** Height of the road under the car, on maps where one road crosses another. 0 on the others. */
+  deck = 0;
   /** Seconds of exhaust flame left to show. */
   backfire = 0;
   /** 0 is a raw car, 1 has full traction and stability help. */
@@ -196,6 +202,7 @@ export class CarPhysics {
     out.steerAngle = this.steerAngle;
     out.wheelSpin = this.wheelSpin;
     out.speed = this.speed;
+    out.deck = this.deck;
     for (let i = 0; i < 4; i++) out.travel[i] = clamp(this.travel[i], -b.wheelTravel, b.wheelTravel);
     return out;
   }
@@ -343,6 +350,8 @@ export class CarPhysics {
     // In a drift the angle sets the line.
     const hang = lerp(live.drift.gripWide, live.drift.gripTight, smoothstep(live.drift.minAngle, live.drift.sweetTo, this.driftAngle));
 
+    // At parking speed slip angles mean nothing, and backing away with the wheel turned must not feel like dragging an anchor.
+    const scrub = reversing ? smoothstep(eng.reverseMaxSpeed * .5, eng.reverseMaxSpeed, this.speed) : 1;
     let forceLong = 0, forceLat = 0, moment = 0, front = 0, rear = 0;
     const cosSteer = Math.cos(this.steerAngle), sinSteer = Math.sin(this.steerAngle);
     for (let i = 0; i < 4; i++) {
@@ -390,7 +399,7 @@ export class CarPhysics {
       grip *= lerp(1, hang, this.slide);
       const fSide = tyreCurve(alpha, peak, isFront ? gr.frontFalloff : gr.rearFalloff) * capacity * grip;
 
-      const fx = isFront ? fLong * cosSteer - fSide * sinSteer : fLong;
+      const fx = isFront ? fLong * cosSteer - fSide * sinSteer * scrub : fLong;
       const fy = isFront ? fSide * cosSteer + fLong * sinSteer : fSide;
       forceLong += fx;
       forceLat += fy;
@@ -494,7 +503,7 @@ export class CarPhysics {
   private resolveCollision(world: CollisionWorld): void {
     const ch = live.chassis, col = live.collision;
     for (let iter = 0; iter < 3; iter++) {
-      if (!world.resolve(this.x, this.z, this.yaw, ch.halfLength, ch.halfWidth, this.contact)) break;
+      if (!world.resolve(this.x, this.z, this.yaw, ch.halfLength, ch.halfWidth, this.contact, this.deck)) break;
       const { nx, nz, depth } = this.contact;
       this.x += nx * (depth + col.separationBias);
       this.z += nz * (depth + col.separationBias);

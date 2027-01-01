@@ -1,6 +1,6 @@
 import type { Outlook } from '../world/GarageRoom';
 
-export type TrackId = 'street' | 'island';
+export type TrackId = 'street' | 'island' | 'arena';
 
 export interface Track {
   id: TrackId;
@@ -27,6 +27,11 @@ export const TRACKS: Track[] = [
     id: 'island', title: 'Aoba Island', local: '青葉島', mood: 'Hills, coast and a village by day',
     facts: ['5.7 km stage', 'Race or free drive', '4 kinds of weather'], picture: 'tracks/aoba.jpg', focus: 44,
     outlook: { picture: 'tracks/aoba-view.jpg', light: 0xffd9a0, level: 2.2, picture_level: 1.5 },
+  },
+  {
+    id: 'arena', title: 'Harbor Eight', local: '八番埠頭', mood: 'Docks, a high bridge and a warehouse shortcut',
+    facts: ['3.0 km lap', 'Race or free drive', '8 drivers'], picture: 'tracks/harbor.jpg', focus: 42,
+    outlook: { picture: 'tracks/harbor-view.jpg', light: 0xffa850, level: 1.1, picture_level: 1.6 },
   },
 ];
 

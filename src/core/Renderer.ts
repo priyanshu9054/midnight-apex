@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { damp } from '../util/math';
 import { PostFx } from './PostFx';
+import { Pace } from './Pace';
 
 export type QualityPreset = 'low' | 'medium' | 'high';
 
@@ -105,6 +106,12 @@ const FinishShader = {
     }`,
 };
 
+/** How sharp the picture could be last time without missing frames. */
+const KEPT = 'midnight-apex.detail';
+function keptScale(): number {
+  try { return Number(localStorage.getItem(KEPT)) || 1; } catch { return 1; }
+}
+
 export interface Motion { speed: number; nitro: number; impact: number; chase: boolean }
 
 export class RendererCore {
@@ -118,13 +125,7 @@ export class RendererCore {
 
   private post: PostFx | null = null;
   private preset: QualityPreset = 'high';
-  private scale = 1;
-  private slow = 0;
-  private fast = 0;
-  private frame = 1 / 60;
-  /** Frame time before the last cut, and how long to leave the resolution alone if a cut did nothing. */
-  private before = 0;
-  private hold = 0;
+  private pace = new Pace();
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -155,9 +156,7 @@ export class RendererCore {
   setQuality(preset: QualityPreset): void {
     this.preset = preset;
     const q = QUALITY[preset];
-    this.scale = 1;
-    this.slow = this.fast = 0;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
+    this.pace = new Pace(Math.min(1, Math.max(q.floor, keptScale())));
     this.renderer.shadowMap.enabled = q.shadows;
 
     this.post?.dispose();
@@ -168,8 +167,8 @@ export class RendererCore {
         ...FinishShader, uniforms: THREE.UniformsUtils.clone(FinishShader.uniforms), depthTest: false, depthWrite: false, toneMapped: false,
       }));
       this.post.finish.uniforms.uGlow.value = q.bloomStrength;
-      this.resizePost();
     }
+    this.applyScale();
     this.onQuality?.(q);
   }
 
@@ -223,37 +222,25 @@ export class RendererCore {
     } else this.renderer.render(this.scene, this.camera);
   }
 
-  /** Trade resolution for frame rate, slowly, and only when frames are really being missed. */
+  /** Trade resolution for an even frame rate. */
   private adapt(dt: number): void {
-    if (dt > .2 || document.hidden) return;
-    this.frame = this.frame * .94 + dt * .06;
-    this.hold = Math.max(0, this.hold - dt);
-    if (this.frame <= 1 / 52) this.before = 0;
-    this.slow = this.frame > 1 / 52 ? this.slow + dt : 0;
-    this.fast = this.frame < 1 / 58 ? this.fast + dt : 0;
-    const { floor, pixelRatio } = this.settings;
-    let next = this.scale;
-    if (this.slow > 1.4) {
-      if (this.before && this.frame > this.before * .95) {
-        // Fewer pixels did not help, so something else sets the pace: a 30 Hz cap or the processor. Take the sharp picture back.
-        next = Math.min(1, this.scale / .86);
-        this.before = 0;
-        this.hold = 45;
-      } else if (this.hold > 0) this.slow = 0;
-      else {
-        next = Math.max(floor, this.scale * .86);
-        this.before = this.frame;
-      }
-    }
-    else if (this.fast > 14 && this.scale < 1) next = Math.min(1, this.scale * 1.08);
-    if (next === this.scale) return;
-    this.scale = next;
-    this.slow = this.fast = 0;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatio) * next);
+    if (document.hidden || !this.pace.tick(dt, this.settings.floor)) return;
+    this.applyScale();
+    // Start from here next time, rather than stuttering down to it again.
+    try { localStorage.setItem(KEPT, this.pace.scale.toFixed(3)); } catch { /* private window */ }
+  }
+
+  /**
+   * Resizing the canvas makes the browser wait for the graphics card, a tenth of a second at the worst moment.
+   * So the canvas keeps its size, and only the picture the scene is drawn into gets smaller.
+   */
+  private applyScale(): void {
+    const ratio = Math.min(window.devicePixelRatio, this.settings.pixelRatio) * (this.post ? 1 : this.pace.scale);
+    if (Math.abs(ratio - this.renderer.getPixelRatio()) > 1e-4) this.renderer.setPixelRatio(ratio);
     this.resizePost();
   }
 
-  get resolutionScale(): number { return this.scale; }
+  get resolutionScale(): number { return this.pace.scale; }
 
   get info() {
     return this.renderer.info;
@@ -270,7 +257,7 @@ export class RendererCore {
 
   private resizePost(): void {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.post?.setSize(size.x, size.y);
+    this.post?.setSize(size.x * this.pace.scale, size.y * this.pace.scale);
   }
 
   dispose(): void {

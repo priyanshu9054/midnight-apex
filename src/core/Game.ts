@@ -11,7 +11,7 @@ import { eyesOf } from '../car/garage';
 import type { CarId, CarLook } from '../car/CarModel';
 import { RaceGrid } from '../world/RaceGrid';
 import { spectators } from '../world/dressing';
-import { streetHeight, streetPitch, streetRoll } from '../world/height';
+import { gentleHeight, gentlePitch, standAt, streetHeight, streetPitch, streetRoll } from '../world/height';
 import { Input } from './Input';
 import { CarPhysics, type CarSnapshot } from '../car/CarPhysics';
 import { CarVisual } from '../car/CarVisual';
@@ -19,12 +19,14 @@ import { ChaseCamera } from '../camera/ChaseCamera';
 import { buildTestTrack } from '../world/TestTrack';
 import { buildStreetDistrict } from '../world/Street';
 import { buildIsland, type Island } from '../world/island/Island';
+import { buildArena, type Arena } from '../world/arena/Arena';
 import { air } from '../world/island/air';
 import { buildNightEnvironment, Reflections, type NightEnvironment } from '../world/Environment';
 import { HUD } from '../ui/HUD';
+import type { ChartFacts } from '../ui/Chart';
 import { TuningPanel } from '../ui/TuningPanel';
 import { live } from '../config/tuning';
-import { TRACKS, trackAfter, trackById } from '../config/tracks';
+import { TRACKS, trackAfter, trackById, type TrackId } from '../config/tracks';
 import { angleDelta, lerp } from '../util/math';
 
 const emptySnapshot = (): CarSnapshot => ({
@@ -37,6 +39,7 @@ const emptySnapshot = (): CarSnapshot => ({
   steerAngle: 0,
   wheelSpin: 0,
   speed: 0,
+  deck: 0,
   travel: [0, 0, 0, 0],
 });
 
@@ -67,9 +70,12 @@ export class Game {
     length: number;
     stats: { barrierSegments: number };
   };
-  scene_name: 'street' | 'track' | 'island' = 'street';
+  scene_name: TrackId | 'track' = 'street';
   private env?: NightEnvironment;
   island?: Island;
+  arena?: Arena;
+  /** Every car on the road, for whatever can be knocked over. */
+  private cars: CarPhysics[] = [];
   private reflections?: Reflections;
   /** Set once init() has finished. The smoke test waits on this. */
   ready = false;
@@ -80,6 +86,8 @@ export class Game {
   /** When set, the game stops driving the camera. Used by the garage and by
    *  the automated screenshot pass. */
   freeCamera = false;
+  /** Names and shores for the big map. */
+  private chart?: ChartFacts;
   /** The names of this track and the next, for the HUD. */
   private get place() {
     const { title, local } = trackById(this.scene_name) ?? TRACKS[0];
@@ -119,10 +127,11 @@ export class Game {
   }
 
   async init(onProgress?: (msg: string) => void): Promise<void> {
-    onProgress?.({ street: 'Lighting the boulevard', track: 'Laying tarmac', island: 'Raising the island' }[this.scene_name]);
+    onProgress?.({ street: 'Lighting the boulevard', track: 'Laying tarmac', island: 'Raising the island', arena: 'Opening the docks' }[this.scene_name]);
     const district = this.scene_name === 'street' ? buildStreetDistrict() : undefined;
     const island = this.island = this.scene_name === 'island' ? buildIsland(this.core.renderer, this.core.scene) : undefined;
-    const venue = district ?? island;
+    const arena = this.arena = this.scene_name === 'arena' ? buildArena() : undefined;
+    const venue = district ?? island ?? arena;
     this.track = venue ?? buildTestTrack();
     this.core.scene.add(this.track.group);
     if (island) {
@@ -131,6 +140,7 @@ export class Game {
     } else {
       onProgress?.('Lighting the sky');
       this.env = buildNightEnvironment(this.core.renderer, this.core.scene);
+      arena?.air(this.core.scene, this.env.sky);
     }
 
     onProgress?.('Building the car');
@@ -142,9 +152,10 @@ export class Game {
     if (venue) {
       this.race = new Race(venue.circuit, this.physics, this.field);
       const start = new THREE.Vector3(venue.spawn.x,0,venue.spawn.z);
-      this.grid = new RaceGrid(this.scene,start,venue.spawn.yaw);
+      this.grid = new RaceGrid(this.scene,start,venue.spawn.yaw,!!arena);
+      this.cars = this.race.drivers.map(d => d.car);
       onProgress?.('Calling the crew');
-      const crowd = this.grid.populate(this.scene,district ? spectators(district.circuit) : island!.people)
+      const crowd = this.grid.populate(this.scene,district ? spectators(district.circuit) : (island ?? arena)!.people)
         .catch(error => console.warn('[crowd] unavailable', error));
       const rivals = await Promise.all(this.field.slice(1).map(({ spec, look, underglow }) =>
         RivalVisual.create({ model: SPECS[spec].model, look, underglow })));
@@ -154,14 +165,17 @@ export class Game {
       }
       const finish = this.race.sprintRoute.at(-1)!;
       const previous = this.race.sprintRoute.at(-2)!;
+      standAt(0);
       const stripe = new THREE.PlaneGeometry(18,.65).rotateX(-Math.PI/2);
       this.sprintFinish = new THREE.Mesh(stripe, new THREE.MeshBasicMaterial({color:0xffdfac}));
       this.sprintFinish.position.set(finish.x,streetHeight(finish.x,finish.z)+.035,finish.z);
       this.sprintFinish.rotation.y = Math.atan2(finish.x-previous.x,finish.z-previous.z);
       this.scene.add(this.sprintFinish);
       this.snapRivals();
-      await Promise.all([crowd, district?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error))]);
+      if (arena) void crowd.then(() => this.grid!.lamplight(arena.lamplight.sky, arena.lamplight.ground));
+      await Promise.all([crowd, (district ?? arena)?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error))]);
     }
+    this.chart = arena?.chart ?? (district ? { places: [{ name: 'Boulevard', x: 0, z: 0 }, { name: 'Port road', x: 122, z: 0 }] } : undefined);
     this.particles = new Particles(this.scene);
     this.physics.snapshot(this.prev);
     this.physics.snapshot(this.curr);
@@ -187,6 +201,23 @@ export class Game {
         this.reflections.update(new THREE.Vector3(x,0,z), 0);
         this.core.prewarm();
       }
+    }
+    if (arena) {
+      onProgress?.('Polishing the paint');
+      this.reflections = new Reflections(this.core.renderer, this.scene, 700);
+      const cars = [this.car.group, ...this.opponents.map(o => o.visual.group)];
+      arena.updateStreet(this.car.root.position, false);
+      this.reflections.bake(arena.vantage, cars);
+      this.core.onQuality = q => {
+        this.reflections!.enabled = q.probe;
+        this.particles!.budget = q.particles;
+        arena.setMirror(q.mirror);
+      };
+      this.core.onQuality(this.core.settings);
+      onProgress?.('Warming the tyres');
+      arena.updateStreet(this.car.root.position, this.core.settings.mirror > 0);
+      this.reflections.update(this.car.root.position, 0);
+      this.core.prewarm();
     }
     if (island) {
       onProgress?.('Polishing the paint');
@@ -287,6 +318,7 @@ export class Game {
 
     const realDt = dt;
     if (this.paused) dt = 0;
+    standAt(this.blend.deck);
     this.car.apply(dt, this.blend, {
       backfire: this.physics.backfire,
       brake: this.input.driver.brake,
@@ -304,8 +336,9 @@ export class Game {
         const entry = this.race!.drivers[i+1];
         interpolate(rival.prev,rival.curr,alpha,rival.blend);
         const distance = Math.hypot(this.blend.x-rival.blend.x,this.blend.z-rival.blend.z);
-        rival.visual.group.visible = distance < (this.island ? 420 : 240) && this.race!.mode !== 'roam';
+        rival.visual.group.visible = distance < (this.island || this.arena ? 420 : 240) && this.race!.mode !== 'roam';
         if (!rival.visual.group.visible) return;
+        standAt(rival.blend.deck);
         rival.visual.apply(dt,rival.blend,{
           brake: this.race!.countdown > 0 ? 1 : entry.controls.brake, backfire: entry.car.backfire, nitro: entry.car.nitroBlend,
           reverse: entry.car.gear === 0, speed: entry.car.speed,
@@ -315,10 +348,11 @@ export class Game {
     }
 
     if (this.particles && dt > 0) {
+      standAt(this.physics.deck);
       this.particles.emit(this.physics,dt,this.glows[0]);
       this.opponents.forEach((_,i) => {
         const car = this.race!.drivers[i+1].car;
-        if (Math.hypot(car.x-this.physics.x,car.z-this.physics.z) < 60) this.particles!.emit(car,dt,this.glows[i+1]);
+        if (Math.hypot(car.x-this.physics.x,car.z-this.physics.z) < 60) { standAt(car.deck); this.particles!.emit(car,dt,this.glows[i+1]); }
       });
       this.particles.update(dt);
     }
@@ -332,12 +366,13 @@ export class Game {
       } else if (this.finishTime > 1.6) this.camera.celebrate(this.blend,this.finishTime);
       else this.camera.update(dt,this.blend,{
         slipAngle: this.physics.slipAngle, nitro: this.physics.nitroBlend, impact: this.physics.lastImpact,
-        aLong: this.physics.aLong, rough: this.physics.traction < .8 ? 1 : 0,
+        aLong: this.physics.aLong, rough: this.physics.loose,
       });
       if (this.race) {
+        standAt(this.blend.deck);
         const cam = this.core.camera;
-        cam.position.y += streetHeight(cam.position.x,cam.position.z);
-        cam.rotateX(streetPitch(this.blend.x,this.blend.z,this.blend.yaw));
+        this.camera.settle(dt,gentleHeight(cam.position.x,cam.position.z,this.blend.yaw),
+          gentlePitch(this.blend.x,this.blend.z,this.blend.yaw),this.blend.speed);
       }
     }
 
@@ -355,8 +390,10 @@ export class Game {
       timeSeconds: this.sessionTime,
       race: this.race?.view(),
       place: this.island
-        ? { ...this.place, sky: this.island.air.name, surface: this.island.circuit.surface(this.physics.x, this.physics.z) }
+        ? { ...this.place, sky: this.island.air.name, surface: this.island.circuit.surface(this.physics.x, this.physics.z), weather: true, roams: true }
+        : this.arena ? { ...this.place, sky: 'Wet', sector: this.race!.onBranch ? 'Warehouse Shortcut' : this.arena.circuit.surface(this.race!.along), roams: true }
         : { ...this.place, sky: 'Wet' },
+      chart: this.chart,
       events,
     });
     this.audio.update(realDt,{
@@ -382,6 +419,7 @@ export class Game {
     }
 
     this.track.updateStreet?.(this.car.root.position, this.core.settings.mirror > 0);
+    this.arena?.update(dt, this.race!.mode === 'roam' ? this.cars.slice(0, 1) : this.cars, this.car.root.position);
     this.reflections?.update(this.car.root.position,dt);
     this.core.render(dt,{
       speed: Math.min(1,this.physics.speed/live.engine.nitroMaxSpeed), nitro: this.physics.nitroBlend,
@@ -429,6 +467,7 @@ export class Game {
       if (leave) url.searchParams.delete('scene'); else if (garage) { url.searchParams.set('scene', this.scene_name); url.searchParams.set('garage', '1'); } else url.searchParams.set('scene', trackAfter(this.scene_name).id);
       location.assign(url);
     }
+    if (this.input.consume('chart') && this.race) this.hud.chart.toggle();
     if (this.input.consume('tuning')) this.tuner.toggle();
   }
 
@@ -487,6 +526,7 @@ function interpolate(a: CarSnapshot, b: CarSnapshot, t: number, out: CarSnapshot
   out.steerAngle = lerp(a.steerAngle, b.steerAngle, t);
   out.wheelSpin = a.wheelSpin + angleDelta(a.wheelSpin, b.wheelSpin) * t;
   out.speed = lerp(a.speed, b.speed, t);
+  out.deck = lerp(a.deck, b.deck, t);
   for (let i = 0; i < 4; i++) out.travel[i] = lerp(a.travel[i], b.travel[i], t);
 }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CarPhysics } from '../car/CarPhysics';
 import { clamp, clamp01 } from '../util/math';
-import { streetHeight } from '../world/height';
+import { standAt, streetHeight } from '../world/height';
 import { tunnelEnd, tunnelStart } from '../world/expressway';
 import { Music } from './Music';
 import { READY, type Race, type RaceEvent } from './Race';
@@ -397,6 +397,7 @@ export class Mix {
       to(r.load, other.onThrottle, .03);
       to(r.boost, other.boost, .06);
       to(r.gain.gain, (.42 + .2 * other.onThrottle) * clamp01((EARSHOT - d) / FADE) * clamp01(other.speed / 3), .06);
+      standAt(other.deck);
       place(r.pan!.positionX, other.x); place(r.pan!.positionY, .5 + streetHeight(other.x, other.z)); place(r.pan!.positionZ, other.z);
       if (other.backfire > r.popped + .02) r.node.port.postMessage(.4 + Math.random() * .4);
       r.popped = other.backfire;

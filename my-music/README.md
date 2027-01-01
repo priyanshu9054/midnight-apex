@@ -1,8 +1,7 @@
 # Your own race music
 
-Drop songs in this folder and reload the game. They replace the game's own two
-tracks: one song plays on repeat, several play in a random order. Empty the
-folder to get the game's tracks back.
+Drop songs in this folder and reload the game. Your songs play first, in a
+random order, and the game's own six tracks follow. `N` skips to the next one.
 
 The game evens out the volume. If the first song has a long, quiet introduction,
 it starts just before the beat. It plays on every screen, from the track menu on.

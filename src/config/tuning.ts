@@ -222,8 +222,10 @@ export const tuning = {
     fovBase: 49,
     fovMax: 88,
     fovLag: 3.0,
-    shakeNitro: 0.10,
-    shakeSpeed: 0.11,
+    /** How much the view trembles, from 0: under nitro, at top speed and on loose ground. Felt rather than seen. */
+    shakeNitro: 0.030,
+    shakeSpeed: 0.026,
+    shakeRough: 0.025,
     hoodFovBase: 68,
     hoodFovMax: 88,
   },
