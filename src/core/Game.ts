@@ -13,6 +13,7 @@ import { recallLevel } from './level';
 import { recallDrivers } from './grid';
 import { lineup, type Racer } from './roster';
 import { bondWith, keepStanding, opening, recallStanding, settle, type Report, type Words } from './standing';
+import { clipOf } from './talk';
 import { eyesOf } from '../car/garage';
 import type { CarId, CarLook } from '../car/CarModel';
 import { RaceGrid } from '../world/RaceGrid';
@@ -31,7 +32,7 @@ import { buildIsland, type Island } from '../world/island/Island';
 import { buildArena, type Arena } from '../world/arena/Arena';
 import { air } from '../world/island/air';
 import { buildNightEnvironment, Reflections, type NightEnvironment } from '../world/Environment';
-import { HUD, type RaceView } from '../ui/HUD';
+import { HUD, RESULTS_AFTER, type RaceView } from '../ui/HUD';
 import type { ChartFacts } from '../ui/Chart';
 import { TuningPanel } from '../ui/TuningPanel';
 import { live } from '../config/tuning';
@@ -592,6 +593,8 @@ export class Game {
       rivals: rivals.map(r => ({ name: r.name, gap: r.gap, out: !!r.out, hit: race.drivers.some(d => d.hit && this.field[d.id].name === r.name) })),
     });
     keepStanding(standing);
+    const { words } = this.report;
+    if (words) this.audio.say(clipOf(words.name, words.line), RESULTS_AFTER + .25);
   }
 
   /** Line up for another race, with whoever asked for one alongside if it is to be a duel. */
@@ -600,6 +603,7 @@ export class Game {
     if (wanted > 0 && !race.duel) race.foe = wanted;
     race.restart(change, duel);
     this.words = this.report = undefined;
+    this.audio.hush();
     this.repair();
   }
 

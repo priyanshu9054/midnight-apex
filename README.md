@@ -34,7 +34,8 @@ Marlow is in every race on Hard, starts near the front and wins most of them. Fi
 
 The thirteen rivals talk to you and remember you. One of them has a word on the grid and one after the finish, and what
 they say follows how your last race went: who beat whom, whether it was close, and whether you ran into them. The results
-show your record against each. When there was nothing in it they ask for a rematch: press `X` for a duel with them. They keep
+show your record against each. After the finish they say it out loud, in the voices of thirteen real people, and not one of
+them is a good loser or a good winner. `F` silences them along with everything else. When there was nothing in it they ask for a rematch: press `X` for a duel with them. They keep
 asking for three races, turn up again if you come back another day, and beating them pays extra.
 
 Every race you finish earns reputation: more for a better place, better rivals, driving clean, near misses and drifts, and for getting
@@ -178,6 +179,7 @@ src/
     Railway.ts         the train at Terminal 47: when it comes, the barriers, and what it hits
     grid.ts            how many cars line up
     talk.ts            what each rival says, and when
+    Spoken.ts          plays what they say out loud after a race
     standing.ts        your record against each of them, rematches, reputation and ranks
     level.ts           Easy, Medium and Hard: what each changes about the rivals
     driver.ts          the player's name
@@ -242,6 +244,7 @@ tools/                 physics and race simulations, track checks, Chrome smoke 
 docs/arena-map.svg     plan of Harbor Eight with heights, zones and turn radii (tools/arena-map.ts)
 public/textures/       the garage's baked light and its concrete (art/scripts/build_garage.py)
 art/                   Blender sources and scripts (see art/README.md)
+public/voices/         what the rivals say after a race (art/scripts/make_voices.py, see CREDITS.md)
 my-music/              your own songs, never committed or built
 ```
 

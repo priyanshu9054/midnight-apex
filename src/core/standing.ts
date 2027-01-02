@@ -78,8 +78,8 @@ const PATIENCE = 3;
 const WORTH: Record<LevelId, number> = { easy: .7, medium: 1, hard: 1.3 };
 
 const say = (name: string, pick: (voice: Voice) => string): Words | undefined => VOICES[name] && { name, line: pick(VOICES[name]) };
-/** The second of two lines every other time. */
-const turn = (pair: [string, string], { won, lost }: Bond) => pair[(won + lost) % 2];
+/** Each of their lines in turn. */
+const turn = (lines: string[], { won, lost }: Bond) => lines[(won + lost) % lines.length];
 
 /** Who speaks up on the grid, and what they say: whoever has the most to say to you. */
 export function opening(standing: Standing, rivals: string[], luck: () => number = Math.random): Words | undefined {

@@ -4,6 +4,7 @@ import { clamp, clamp01 } from '../util/math';
 import { standAt, streetHeight } from '../world/height';
 import { tunnelEnd, tunnelStart } from '../world/expressway';
 import { Music } from './Music';
+import { Spoken } from './Spoken';
 import { READY, type Race, type RaceEvent } from './Race';
 
 const STORE = 'midnight-apex.cars';
@@ -38,6 +39,7 @@ export interface SoundState {
 export class MotorAudio {
   muted = false;
   private music?: Music;
+  private spoken?: Spoken;
   private listener?: (title: string, on: boolean) => void;
   /** How loud the cars and the street are, 0 to 1. The player's choice is kept. */
   private volume = .7;
@@ -63,6 +65,7 @@ export class MotorAudio {
       Mix.create(context).then(mix => {
         this.mix = mix;
         this.music = new Music(context, mix.output);
+        this.spoken = new Spoken(context, mix.output);
         this.music.onSong = (title, on) => this.listener?.(title, on);
       }).catch(error => console.warn('[audio] unavailable', error));
     };
@@ -89,6 +92,9 @@ export class MotorAudio {
   /** Told what is playing now, and again whenever that changes. */
   set onSong(listen: (title: string, on: boolean) => void) { this.listener = listen; this.music?.announce(); }
   nextSong(): void { this.music?.skip(); }
+  /** Somebody speaks, `wait` seconds from now. Nothing else said before it goes on. */
+  say(clip: string, wait = 0): void { void this.spoken?.say(import.meta.env.BASE_URL + clip, wait); }
+  hush(): void { this.spoken?.hush(); }
   toggleMusic(): void { this.music?.toggle(); }
 
   /** Turn the cars up or down. */
@@ -105,7 +111,8 @@ export class MotorAudio {
       window.removeEventListener('keydown', this.onKey);
     }
     this.mix?.update(state, this.muted || state.paused || state.hidden, this.volume);
-    this.music?.update(dt, { silent: this.muted || state.hidden, paused: state.paused, under: state.paused ? 1 : this.mix?.under });
+    this.music?.update(dt, { silent: this.muted || state.hidden, paused: state.paused, under: Math.min(state.paused ? 1 : this.mix?.under ?? 1, this.spoken?.under ?? 1) });
+    this.spoken?.update(this.muted || state.hidden);
   }
 }
 

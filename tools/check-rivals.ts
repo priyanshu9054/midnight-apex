@@ -1,9 +1,9 @@
 /** Checks what the rivals say and what is remembered about them, without a browser. Run with `npm run check:rivals`. */
 import { ROSTER, lineup } from '../src/core/roster';
-import { VOICES } from '../src/core/talk';
+import { VOICES, clipOf, spoken } from '../src/core/talk';
 import { RANKS, fresh, hair, opening, rankOf, readStanding, settle, type Outcome, type Standing } from '../src/core/standing';
 
-declare const process: { exit(code: number): never };
+declare const process: { exit(code: number): never; getBuiltinModule(name: 'node:fs'): { existsSync(path: string): boolean; readdirSync(path: string, options: { recursive: true }): string[] } };
 
 let failed = 0;
 const need = (ok: boolean, what: string) => { if (!ok) { failed++; console.log('  FAILED ' + what); } };
@@ -20,7 +20,13 @@ for (const [name, voice] of Object.entries(VOICES)) for (const line of Object.va
   said.add(line);
   if (line.length > longest.length) longest = line;
 }
-console.log(`${said.size} lines from ${rivals.length} rivals, the longest ${longest.length} characters`);
+// What is said after a race is heard, so there is a recording of every such line and none of anything else.
+const { existsSync, readdirSync } = process.getBuiltinModule('node:fs');
+const clips = Object.entries(VOICES).flatMap(([name, voice]) => spoken(voice).map(line => clipOf(name, line)));
+for (const clip of clips) need(existsSync(`public/${clip}`), `no recording: ${clip}`);
+const kept = readdirSync('public/voices', { recursive: true }).filter(f => f.endsWith('.m4a'));
+need(kept.length === clips.length, `${kept.length} recordings for ${clips.length} lines`);
+console.log(`${said.size} lines from ${rivals.length} rivals, the longest ${longest.length} characters, ${clips.length} of them out loud`);
 
 const race = (names: string[], gaps: number[], more: Partial<Outcome> = {}): Outcome => ({ level: 'medium', duel: names.length === 1, drag: false, seconds: 120, clean: true, near: 0, chain: 0, drift: 0,
   rivals: names.map((name, i) => ({ name, gap: gaps[i], hit: false })), ...more });

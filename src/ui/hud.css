@@ -439,6 +439,7 @@
 #hud-card p { margin: 0 0 .9em; font-size: 1.25em; color: #dfe8f6; }
 #hud-card > span { font-size: .86em; text-transform: uppercase; color: #c8d5e6; }
 #hud .credits { margin: 2.4em 0 0; font-size: .8em; font-weight: 600; color: #aebcd0; }
+#hud .credits + .credits { margin-top: .6em; }
 #hud .how { grid-column: 1 / -1; flex-basis: 100%; max-width: 46em; margin: .3em auto 0; line-height: 1.45; text-align: center; }
 /* What the race did for the player's name. */
 #hud-standing { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: .3em 1em; margin-top: 1.2em; padding: .7em 1em .8em; background: #020612c4; text-align: left; }

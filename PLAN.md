@@ -56,13 +56,15 @@ cars, taxis, vans and trucks both ways. Circuit and sprint are untouched. `X` ma
 
 ### 3. Rivals who remember (built)
 
-- Each of the thirteen has thirteen lines in one voice (`talk.ts`). None names a place, an hour or a car, because any rival can turn up on
+- Each of the thirteen has thirteen lines or so in one voice (`talk.ts`). None names a place, an hour or a car, because any rival can turn up on
   any track, and hands their car over when the player picks it.
 - `standing.ts` keeps wins and losses against each, whether you ran into them, and who wants a rematch. It knows nothing of the page, so
   `npm run check:rivals` can test it.
 - A rematch is asked for when two cars finish within 0.2 to 0.6 s, depending on how long the race was.
 - Reputation is shown and ranked but opens nothing yet. All twelve cars can be driven today, and taking some away would feel like a loss, so
   whatever it opens should be new: an event, a paint, a rival who only races somebody with a name.
+- What they say after a race is heard: recordings of thirteen real people, no generated voices. They say what they were recorded saying,
+  so those lines are shorter and less about racing than the written ones on the grid. Lines of our own would need recording.
 - Not in it: words during a race.
 
 ### Two tracks made into places (built)

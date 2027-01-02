@@ -107,6 +107,31 @@ Files: `public/models/trees.glb`, `public/textures/trees/`.
 - Songs you put in `my-music/` are yours to license. They are ignored by git and
   left out of builds.
 
+## Voices
+
+What the rivals say after a race is spoken by real people. Each line in `public/voices/` was cut from these recordings by
+`art/scripts/make_voices.py`, which also lists the original files. **Keep these credits with any copy of the game.** The pause
+screen shows them too. Nobody here has anything to do with the game or approves of it.
+
+| Rival | Voice | From | Licence |
+| --- | --- | --- | --- |
+| Kai | Trenton Butt (Kaizo) | [Bark Bites](https://overdosemp3.itch.io/bark-bites) by OD.mp3 and Mathcat | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Yuki | overdosemp3 (Rikk) | Bark Bites | CC BY 4.0 |
+| Marlow | PowerPinch (Commander Claw) | Bark Bites | CC BY 4.0 |
+| Reina | Mathcat (Fia the Frozen) | Bark Bites | CC BY 4.0 |
+| Idris | JustRenVO (Dr. Chodani) | Bark Bites | CC BY 4.0 |
+| Nico | Ian Lampert | [Super Dialogue Audio Pack](https://dillonbecker.itch.io/sdap) by Dillon Becker | CC BY 4.0 |
+| Alex | Alex Brodie | Super Dialogue Audio Pack | CC BY 4.0 |
+| Leon | Sean Lenhart | Super Dialogue Audio Pack | CC BY 4.0 |
+| Mika | Karen Cenon | Super Dialogue Audio Pack | CC BY 4.0 |
+| Sol | Meghan Christian | Super Dialogue Audio Pack | CC BY 4.0 |
+| Dax | VoiceBosch | [Banter Man](https://voicebosch.itch.io/banter-man-announcer-audio-pack) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and so are the files in `public/voices/dax/` |
+| Tess | Marti Topmade | [Dark Femme: Aggressive](https://topmademarti.itch.io/dark-femme-aggressive) and [Flirty Female, free version](https://topmademarti.itch.io/flirty-female-voice-acting-pack-free-version) | Free to use in a project, with credit. Not to be sold or passed on as they are |
+| Jun | Dan Bosley (@daniconshow) | [Generic Male Voice Pack](https://daniconshow.itch.io/generic-male-voice-pack) | Free to use in a game, with credit. Not to be sold or passed on |
+
+Changes: silence cut off, some lines joined from several recordings, all brought to the same loudness, and compressed.
+Whoever wants the recordings of Tess or Jun for something else should get them from their makers.
+
 ## Art made for this project
 
 - `public/models/clutter.glb`: boxes, tools, tyres, motorcycles, cameras, fans and other things

@@ -311,6 +311,9 @@ const tint = (glow = 0xbfd4ff) => '#' + glow.toString(16).padStart(6, '0');
 /** Play an animation from the start, even if it is still running. */
 function replay(el: HTMLElement, name: string) { el.classList.remove(name); void el.offsetWidth; el.classList.add(name); }
 
+/** Seconds from the finish, or the end of the race, to the results. */
+export const RESULTS_AFTER = 2.8;
+
 export class HUD {
   private readonly root = document.createElement('div');
   private readonly debug = new URLSearchParams(location.search).get('debug') === '1';
@@ -404,6 +407,7 @@ export class HUD {
             <span class="race-only multi-event"><kbd>B</kbd> Switch event &amp; restart</span><button class="race-only" id="hud-plan" type="button" tabindex="-1"><kbd>Tab</kbd> Full map</button><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="race-only multi-event"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
             <p class="how">To drift: steer, tap <kbd>Space</kbd> and stay on the gas. Steer in for more angle, steer out for less, and keep the arrow in the green.</p>
             <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, BedoyaCamilo, Nick Broad, shindedhirendra780, Emmanual Robinson Jr., mk2design; trees by LOLIPOP and LoneFennec, all CC BY 4.0. People from Microsoft Rocketbox, MIT, &copy; 2020 Microsoft</p>
+            <p class="credits">Voices by Trenton Butt, overdosemp3, PowerPinch, Mathcat and JustRenVO (Bark Bites); Ian Lampert, Alex Brodie, Sean Lenhart, Karen Cenon and Meghan Christian (Super Dialogue Audio Pack by Dillon Becker), all CC BY 4.0; VoiceBosch (Banter Man), CC BY-SA 4.0; Marti Topmade; Dan Bosley. Cut, joined and levelled.</p>
         </div>
           <div><kbd>Esc</kbd> Resume</div>
         </div>
@@ -452,7 +456,7 @@ export class HUD {
     this.root.classList.toggle('racing', !!race);
     // Let the car cross the line and the camera swing round before the table comes up.
     if (!race?.finished) this.finishedAt = s.timeSeconds;
-    const results = !!race?.finished && s.timeSeconds - this.finishedAt > 2.8;
+    const results = !!race?.finished && s.timeSeconds - this.finishedAt > RESULTS_AFTER;
     this.root.classList.toggle('finished', results);
     this.get('results').hidden = !results;
     this.get('start').hidden = !race || race.countdown < READY;
