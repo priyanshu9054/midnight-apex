@@ -1,7 +1,7 @@
 import { graffitiSheet } from '../shopGlass';
 import * as THREE from 'three';
 import { clamp, lerp } from '../../util/math';
-import { mergeAll, roadGrit, wetRoad } from '../roadkit';
+import { SOAK, downpour, mergeAll, roadGrit, wetRoad } from '../roadkit';
 import { branch, island, sections, spot, walls, wallAt, COUNT, type Section, type WallLoop } from './layout';
 import { ASPHALT, clouds, type Kit, type Lamps } from './kit';
 import { DECK } from './stage';
@@ -116,10 +116,10 @@ export function deckSkin(): THREE.BufferGeometry {
 
 /** Where the road is flooded, damp or nearly dry. The mirror image lies over the same pools. */
 const SURFACE = `
-  uniform sampler2D uGrit, uClouds; varying vec3 vRoad; varying vec3 vLane;
+  uniform sampler2D uGrit, uClouds; uniform float uSoak; varying vec3 vRoad; varying vec3 vLane;
   float roadPool(vec2 at) {
     float wet = texture2D(uGrit, at * .0021).r * .62 + texture2D(uGrit, at * .013).r * .38;
-    return smoothstep(.50, .62, wet);
+    return smoothstep(.50, .62, wet + uSoak * ${SOAK});
   }
   float band(float d, float half_) { float w = fwidth(d) * .75; return 1. - smoothstep(half_ - w, half_ + w, abs(d)); }`;
 
@@ -128,6 +128,7 @@ export function tarmac(lamps: Lamps): THREE.MeshStandardMaterial {
   return lamps.light(new THREE.MeshStandardMaterial({ color: ASPHALT, roughness: 1, metalness: 0, envMapIntensity: .22, bumpMap: roadGrit(), bumpScale: .003 }), shader => {
     shader.uniforms.uGrit = { value: roadGrit() };
     shader.uniforms.uClouds = { value: clouds() };
+    shader.uniforms.uSoak = downpour.uSoak;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 lane; varying vec3 vRoad; varying vec3 vLane;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = position; vLane = lane;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${SURFACE}`)

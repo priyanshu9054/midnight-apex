@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { air } from './air';
 import { dice } from './dice';
+import { ROOFS_GLSL, roofs } from '../roofs';
 
 /** Falling rain: streaks in a box that travels with the camera, slanted by the speed you drive at. */
 export class Rain {
@@ -9,7 +10,7 @@ export class Rain {
   private readonly drift = new THREE.Vector3();
   private time = 0;
 
-  constructor(count = 3600) {
+  constructor(count = 3600, colour = new THREE.Color(.62, .69, .75)) {
     const rng = dice(33), g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -17,9 +18,10 @@ export class Rain {
     g.instanceCount = count;
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uTime: air.uTime, uEye: air.uEye, uDrift: { value: this.drift }, uAmount: { value: 0 } },
+      uniforms: { uTime: air.uTime, uEye: air.uEye, uDrift: { value: this.drift }, uAmount: { value: 0 }, uColour: { value: colour }, ...roofs },
       vertexShader: `
         attribute vec4 seed; uniform float uTime, uAmount; uniform vec3 uEye, uDrift; varying float vFade; varying vec2 q;
+        ${ROOFS_GLSL}
         void main() {
           vec3 box = vec3(34., 17., 34.);
           float fall = 15. + 5. * seed.w;
@@ -33,12 +35,13 @@ export class Rain {
           at.xy += vec2(-way.y, way.x) * position.x * (.0032 + .0010 * -at.z);
           float d = -at.z;
           vFade = smoothstep(.9, 2.6, d) * (1. - smoothstep(9., 17., d)) * uAmount * step(seed.w, uAmount + .02);
+          if (vFade > 0. && sheltered(p)) vFade = 0.;
           q = vec2(position.x, position.y);
           gl_Position = projectionMatrix * at;
         }`,
       fragmentShader: `
-        varying float vFade; varying vec2 q;
-        void main() { gl_FragColor = vec4(vec3(.62, .69, .75), (1. - abs(q.x)) * sin(q.y * 3.1416) * .34 * vFade); }`,
+        varying float vFade; varying vec2 q; uniform vec3 uColour;
+        void main() { gl_FragColor = vec4(uColour, (1. - abs(q.x)) * sin(q.y * 3.1416) * .34 * vFade); }`,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 9;

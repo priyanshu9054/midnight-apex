@@ -52,7 +52,7 @@ export interface HudState {
   rivals: string;
   /** Which map this is, and what it is like out there. */
   place: { title: string; local: string; sky: string; surface?: string; other: string;
-    /** Named part of the track the player is in. */ sector?: string; /** The weather can be changed. */ weather?: boolean; /** Free drive takes the place of the sprint. */ roams?: boolean };
+    /** Named part of the track the player is in. */ sector?: string; /** Under a wide sky, often by day. */ open?: boolean; /** Free drive takes the place of the sprint. */ roams?: boolean };
   /** More for the big map to show. */
   chart?: ChartFacts;
   /** What the race announced since the last update. */
@@ -261,6 +261,8 @@ export class HUD {
   private finishedAt = 0;
 
   private readonly dial: Dial;
+  /** The weather button was pressed. */
+  onWeather?: () => void;
   /** The whole track, over the race. */
   readonly chart = new Chart();
 
@@ -281,6 +283,7 @@ export class HUD {
       <button class="race-only" id="hud-find" type="button" tabindex="-1" aria-label="Open the map of the whole track">
         <canvas id="hud-map" width="420" height="420"></canvas><span><kbd>Tab</kbd> Map</span>
       </button>
+      <button class="race-only" id="hud-weather" type="button" tabindex="-1" aria-label="Change the weather"><kbd>T</kbd> <span id="hud-sky"></span></button>
       <div id="hud-instruments">
         <div class="tach">
           ${tachometer(this.dial)}
@@ -304,7 +307,7 @@ export class HUD {
       </div>
       <div id="hud-drift"></div>
       <div id="hud-slip" aria-hidden="true">${slipGauge()}<span id="hud-cue"></span></div>
-      <div id="hud-start"><span><kbd>W</kbd> Start race</span><span><kbd>B</kbd> <span id="hud-switch"></span></span><span><kbd>G</kbd> <span id="hud-other"></span></span><span><kbd>V</kbd> Garage</span><span><kbd>H</kbd> Tracks</span><span><kbd>Tab</kbd> Map</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>Esc</kbd> Controls</span></div>
+      <div id="hud-start"><span><kbd>W</kbd> Start race</span><span><kbd>B</kbd> <span id="hud-switch"></span></span><span><kbd>G</kbd> <span id="hud-other"></span></span><span><kbd>V</kbd> Garage</span><span><kbd>H</kbd> Tracks</span><span><kbd>Tab</kbd> Map</span><span><kbd>Esc</kbd> Controls</span></div>
       <div id="hud-track-help">${controls}</div>
       <div id="hud-results" class="veil" hidden>
         <div class="sheet">
@@ -319,7 +322,7 @@ export class HUD {
           <h2>Paused</h2>
           <div class="keys">${controls}
             <span><kbd>M</kbd> Transmission</span><span><kbd>Q / E</kbd> Shift down / up</span>
-            <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><button class="race-only" id="hud-plan" type="button" tabindex="-1"><kbd>Tab</kbd> Full map</button><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="open-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
+            <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><button class="race-only" id="hud-plan" type="button" tabindex="-1"><kbd>Tab</kbd> Full map</button><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="race-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
             <p class="how">To drift: steer, tap <kbd>Space</kbd> and stay on the gas. Steer in for more angle, steer out for less, and keep the arrow in the green.</p>
             <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, BedoyaCamilo, Nick Broad, shindedhirendra780, Emmanual Robinson Jr., mk2design; trees by LOLIPOP and LoneFennec, all CC BY 4.0. People from Microsoft Rocketbox, MIT, &copy; 2020 Microsoft</p>
         </div>
@@ -337,6 +340,9 @@ export class HUD {
       button.addEventListener('pointerdown', e => e.preventDefault());
       button.addEventListener('click', () => this.chart.toggle(true));
     }
+    const weather = this.get('weather');
+    weather.addEventListener('pointerdown', e => e.preventDefault());
+    weather.addEventListener('click', () => this.onWeather?.());
   }
 
   private get<T extends Element = HTMLElement>(key: string): T {
@@ -375,7 +381,8 @@ export class HUD {
     this.write('mode', !race ? 'Session' : race.mode === 'roam' ? 'Free drive' : race.mode === 'sprint' ? 'Sprint' : stage ? 'To go' : 'Lap');
     this.write('lap', race?.mode !== 'circuit' ? '' : stage ? `${(race.remaining / 1000).toFixed(1)} km` : `${race.lap} / ${race.laps}`);
     this.write('outside', s.place.sector ?? (s.place.surface ? `${s.place.sky}  ·  ${s.place.surface}` : ''));
-    this.root.classList.toggle('open', !!s.place.weather);
+    this.root.classList.toggle('open', !!s.place.open);
+    this.write('sky', s.place.sky);
     this.root.classList.toggle('charting', this.chart.open && !!race && !results);
     this.root.classList.toggle('roaming', race?.mode === 'roam');
     if (!race) {

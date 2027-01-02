@@ -3,12 +3,13 @@
  * and with the name of a car, such as -- supra, to see the field when the player brings that one. A number draws a different set of rivals.
  * The word easy, medium or hard sets how good the rivals are; without one they are at their best. `learner`, `regular` or `expert` puts somebody like that
  * at the wheel of the player's car instead of a rival's equal, to see where such a player would finish.
+ * The word rain makes the road as slippery as the weather does.
  * The player's car is driven by the same code as the rivals so the field can be judged as a whole.
  */
 import { CarPhysics } from '../src/car/CarPhysics';
 import { SPECS } from '../src/car/specs';
 import { live } from '../src/config/tuning';
-import { Race } from '../src/core/Race';
+import { RAIN_GRIP, Race } from '../src/core/Race';
 import { LEVELS, levelById } from '../src/core/level';
 import { lineup } from '../src/core/roster';
 import { buildCircuit } from '../src/world/circuit';
@@ -34,6 +35,7 @@ const drive = (race as unknown as { drive(e: unknown, dt: number): typeof idle }
 const recovered = ROSTER.map(() => 0), hits = ROSTER.map(() => 0), knock = ROSTER.map(() => 0), top = ROSTER.map(() => 0), nitro = ROSTER.map(() => 0), slides = ROSTER.map(() => 0);
 const recover = race.recover.bind(race);
 race.recover = entry => { if (entry) recovered[entry.id]++; recover(entry); };
+if (process.argv.includes('rain')) { if ('setWet' in circuit) circuit.setWet(1); else race.grip = RAIN_GRIP; }
 race.start();
 let passes = 0, order = '', t = 0;
 const lead = new Set<number>();

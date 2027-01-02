@@ -6,6 +6,9 @@ import { angleDelta, clamp, clamp01, lerp, moveTowards } from '../util/math';
 import type { RaceView } from '../ui/HUD';
 import type { Racer, Style } from './roster';
 
+/** What a downpour leaves of a tyre's hold on the city and the docks. Their roads are never dry, so it takes less than it does on the island. */
+export const RAIN_GRIP = .93;
+
 /** Metres between the points a lap is measured by. */
 const SPACING = 2.47;
 const GATES = 12;
@@ -298,11 +301,15 @@ export class Race {
     else if (this.countdown > 3.05 && this.countdown < READY - .4) this.countdown = 3.05;
   }
 
+  /** What the weather leaves of every tyre's hold, on tracks whose ground does not see to that itself. */
+  grip = 1;
+
   /** The open road: no rivals, no clock, and any direction you like. */
   private roam(dt: number, input: DriverInput, world: CollisionWorld | null) {
     const me = this.drivers[0], { car } = me;
     this.elapsed += dt;
     this.venue.ground?.(car);
+    car.traction *= this.grip;
     car.draft = 0;
     car.nitroCharge = Math.min(live.nitro.capacity, car.nitroCharge + dt * .02);
     car.step(dt, input, world);
@@ -332,6 +339,7 @@ export class Race {
       // Standing water lies in patches; the gutters are slick.
       if (this.venue.ground) this.venue.ground(car);
       else car.traction = Math.abs(entry.lateral) > 8.75 ? .69 : .96 + .04 * Math.cos(car.z * .19 + car.x);
+      car.traction *= this.grip;
       car.step(dt, entry.id || this.finished ? this.drive(entry, dt) : input, world);
     }
     for (let i = 0; i < this.drivers.length; i++) {

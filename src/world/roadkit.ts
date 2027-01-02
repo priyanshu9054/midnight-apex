@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { addPass, lampless } from '../core/passes';
+import { ROOFS_GLSL, roofs } from './roofs';
 
 export interface Frame {
   pos: THREE.Vector3;
@@ -278,6 +279,7 @@ export function makeAsphaltMaterial() {
   });
   material.onBeforeCompile = shader => {
     shader.uniforms.uGrit = { value: grit };
+    shader.uniforms.uSoak = downpour.uSoak;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRoad;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = (modelMatrix * vec4(position, 1.)).xyz;');
@@ -300,11 +302,17 @@ export function makeAsphaltMaterial() {
   return material;
 }
 
+/** How hard it rains on the city and the docks, 0 to 1, and a clock for the drops. */
+export const downpour = { uSoak: { value: 0 }, uRainTime: { value: 0 } };
+/** How much less it takes for water to stand when it pours. */
+export const SOAK = .065;
+
 /** Where water stands: broad patches along the wheel tracks. Shared by the asphalt and its mirror. */
 const POOLS = `
+  uniform float uSoak;
   float roadPool(sampler2D grit, vec2 at) {
     float wet = texture2D(grit, at * .0021).r * .62 + texture2D(grit, at * .013).r * .38;
-    return smoothstep(.50, .62, wet);
+    return smoothstep(.50, .62, wet + uSoak * ${SOAK});
   }
   /** The road's grain, drawn out along the lane by years of tyres. */
   float roadStone(sampler2D grit, vec2 lane) {
@@ -360,6 +368,20 @@ export function wetRoad(road: THREE.BufferGeometry) {
         varying vec2 lane;
         ${POOLS}
         float hash(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
+        ${ROOFS_GLSL}
+        uniform float uRainTime;
+        /** How the rings of falling drops bend the image. One drop at a time to each small square, in two sizes. */
+        vec2 rings(vec2 at) {
+          vec2 sum = vec2(0.);
+          for (int k = 0; k < 2; k++) {
+            vec2 p = at * (k == 0 ? 2.3 : 3.7) + float(k) * 17.3, cell = floor(p);
+            float t = uRainTime * (k == 0 ? 1.7 : 2.3) + hash(cell + .5) * 9., beat = floor(t), life = t - beat;
+            vec2 d = p - cell - (.3 + .4 * vec2(hash(cell + beat * .37), hash(cell.yx + beat * .71 + 3.)));
+            float r = length(d), wave = (r - .28 * life) * 34.;
+            sum += d / max(r, .02) * exp(-wave * wave * .22) * cos(wave) * (1. - life) * (1. - life);
+          }
+          return sum;
+        }
         void main() {
           vec2 uv = projected.xy / projected.w;
           float away = distance(cameraPosition, world);
@@ -367,6 +389,8 @@ export function wetRoad(road: THREE.BufferGeometry) {
           float fine = 1. - smoothstep(12., 55., away);
           vec2 ripple = (vec2(texture2D(grit, world.xz * .47).r, texture2D(grit, world.zx * .39 + .5).r) - .5) * fine;
           uv += ripple * vec2(.030, .055) * mix(1., .16, pool);
+          float near = 1. - smoothstep(7., 26., away);
+          if (uSoak * near > .01 && !sheltered(world)) uv += rings(world.xz) * uSoak * near * mix(.022, .050, pool);
           // Rough wet stone stretches a light towards you, so blur mostly up and down the screen.
           float streak = mix(.16, .022, pool) * (.55 + .45 * smoothstep(3., 30., away));
           float jitter = hash(gl_FragCoord.xy);
@@ -406,6 +430,7 @@ export function wetRoad(road: THREE.BufferGeometry) {
   mirror.position.y = 0.001;
   const material = mirror.material as THREE.ShaderMaterial;
   material.uniforms.grit.value = roadGrit();
+  Object.assign(material.uniforms, downpour, roofs);
   material.transparent = true;
   material.blending = THREE.AdditiveBlending;
   material.depthWrite = false;

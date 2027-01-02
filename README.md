@@ -92,7 +92,7 @@ controlled environment used to measure handling; the other three are the game.
 | Garage: turn the car, drive, back to the tracks | drag, `Enter`, `Esc` | Right stick, A, B |
 | Back to the start screen, or to the garage | `H`, `V` | — |
 | Next track | `G` | — |
-| Change the weather (island) | `T` | — |
+| Change the weather: four kinds on the island; clear night, heavy rain and northern lights in the city and the docks | `T`, or the button over the map | — |
 | Pause | `Esc` | Start |
 | All sound on / off | `F` | — |
 | Music on / off, next song, volume | `J`, `N`, `[` `]` | — |
@@ -163,6 +163,7 @@ src/
     People.ts          the ready-made people: bodies, recorded motion and how they are posed
     clutter.ts, graffiti.ts, drips.ts  what people leave about, paint on walls, leaks
     streetlife.ts      where all that goes in the city
+    weather.ts, roofs.ts  rain and northern lights over the city and the docks, and what keeps the rain out
     surfaces.ts, puddles.ts  weathered concrete, paving with depth, standing water
     Environment.ts     sky, fog, baked and live reflections
     GarageRoom.ts      the workshop behind the garage screen

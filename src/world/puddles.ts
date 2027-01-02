@@ -1,5 +1,5 @@
 import { clamp01 } from '../util/math';
-import { roadGrit } from './roadkit';
+import { SOAK, downpour, roadGrit } from './roadkit';
 
 /**
  * How deep a wheel stands in water at a place, 0 to 1, read from the very same picture the road shaders paint their
@@ -17,7 +17,7 @@ function grit(u: number, v: number): number {
 
 /** The pools of the city and the docks: `roadPool` in the shaders. */
 const pools: Water = (x, z) => {
-  const t = clamp01((grit(x * .0021, z * .0021) * .62 + grit(x * .013, z * .013) * .38 - .50) / .12);
+  const t = clamp01((grit(x * .0021, z * .0021) * .62 + grit(x * .013, z * .013) * .38 + downpour.uSoak.value * SOAK - .50) / .12);
   return t * t * (3 - 2 * t);
 };
 

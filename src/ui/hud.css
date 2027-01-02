@@ -18,7 +18,6 @@
 #hud:not(.racing) .race-only,
 #hud.racing #hud-track-help,
 #hud.finished > :not(.veil),
-#hud:not(.open) .open-only,
 #hud.roaming .rankings,
 #hud.roaming #hud-start { display: none; }
 #hud .rankings,
@@ -145,6 +144,21 @@
 #hud-find:hover #hud-map { border-color: var(--accent); }
 #hud-find:hover > span { background: #a5f1ff; }
 #hud-find:active > span { background: #fff; }
+/* Over the map: what the weather is, and a press for the next. */
+#hud #hud-weather {
+  position: absolute;
+  left: max(var(--edge), env(safe-area-inset-left));
+  bottom: calc(var(--floor) + 13.5em);
+  padding: .3em .9em .34em .5em;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  white-space: nowrap;
+  background: #080e19ca;
+  border: 1px solid #bfcde56e;
+  border-radius: 1.2em;
+}
+#hud #hud-weather:hover { border-color: var(--accent); }
+#hud #hud-weather:active { background: #17324a; }
 #hud-map {
   position: absolute;
   inset: 0;
@@ -202,7 +216,7 @@
 #hud-chart footer .held { display: none; color: #ffcd2e; }
 #hud.charting:has(> #hud-paused:not([hidden])) footer .held { display: inline; }
 #hud-chart footer .held::before { display: none; }
-#hud.charting > :is(#hud-find, #hud-call, #hud-message:not(.signal), #hud-split, #hud-drift, #hud-slip, #hud-start) { opacity: 0; }
+#hud.charting > :is(#hud-find, #hud-weather, #hud-call, #hud-message:not(.signal), #hud-split, #hud-drift, #hud-slip, #hud-start) { opacity: 0; }
 #hud.charting > #hud-find { visibility: hidden; }
 
 #hud-instruments {
@@ -391,8 +405,8 @@
   letter-spacing: .05em;
 }
 #hud-track-help { left: 39%; }
-/* One more hint here, so the row sits midway between the map and the gauges. */
-#hud.open #hud-start { left: 44%; }
+/* Midway between the map and the gauges. */
+#hud-start { left: 44%; }
 #hud kbd {
   display: inline-block;
   font: normal 700 .9em/1.2 'Rajdhani',Arial,sans-serif;
@@ -443,7 +457,7 @@
 }
 
 @media (max-width: 960px), (max-height: 540px) {
-  #hud-instruments, #hud-find { font-size: .82em; }
+  #hud-instruments, #hud-find, #hud-weather { font-size: .82em; }
   #hud-find > span { font-size: 1.3em; }
   #hud .place { font-size: 1.6em; }
   #hud .rankings { width: 11.3em; }
@@ -453,7 +467,7 @@
   #hud-track-help > span:nth-child(n+4) { display: none; }
 }
 @media (max-width: 700px) {
-  #hud-instruments, #hud-find { font-size: .67em; }
+  #hud-instruments, #hud-find, #hud-weather { font-size: .67em; }
   #hud-find > span { font-size: 1.5em; }
   #hud-start { left: 43%; }
   #hud-start > :last-child { display: none; }

@@ -21,6 +21,7 @@ import { CarVisual } from '../car/CarVisual';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { buildTestTrack } from '../world/TestTrack';
 import { buildStreetDistrict } from '../world/Street';
+import { NightWeather } from '../world/weather';
 import { buildIsland, type Island } from '../world/island/Island';
 import { buildArena, type Arena } from '../world/arena/Arena';
 import { air } from '../world/island/air';
@@ -76,6 +77,8 @@ export class Game {
   };
   scene_name: TrackId | 'track' = 'street';
   private env?: NightEnvironment;
+  /** Over the city and the docks. The island sees to its own. */
+  private weather?: NightWeather;
   island?: Island;
   arena?: Arena;
   /** Headlights in damp air, the player's first. */
@@ -135,6 +138,7 @@ export class Game {
     this.camera.eyes = eyesOf(mine.car);
     this.tuner = new TuningPanel();
     this.audio.onNote = text => this.hud.note(text);
+    this.hud.onWeather = () => this.changeWeather();
   }
 
   async init(onProgress?: (msg: string) => void): Promise<void> {
@@ -192,6 +196,10 @@ export class Game {
       await Promise.all([crowd, (district ?? arena)?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error)),
         arena?.loadHall().catch(error => console.error('[garage] could not be loaded', error)),
         (district ?? arena)?.loadClutter().catch(error => console.warn('[props] could not be loaded', error))]);
+    }
+    if (this.env && (district ?? arena)) {
+      const { curve } = (district ?? arena)!.circuit;
+      this.weather = new NightWeather(this.core.renderer, this.scene, this.env, this.track.group, [...curve.getSpacedPoints(160), ...arena?.circuit.branch.points ?? []]);
     }
     this.chart = arena?.chart ?? (district ? { places: [{ name: 'Boulevard', x: 0, z: 0 }, { name: 'Port road', x: 122, z: 0 }] } : undefined);
     this.particles = new Particles(this.scene);
@@ -263,6 +271,7 @@ export class Game {
   private mist() {
     const {haze} = this.core, day = this.island?.air.current;
     haze.thick = day ? day.dark ** 2 * (.10 + .10 * day.wet) : this.arena ? .16 : .20;
+    if (this.weather) haze.thick *= 1 + .5 * this.weather.current.rain - .35 * this.weather.current.aurora;
     haze.ground = this.car.root.position.y;
     const point = (beam: HazeLamp, body: THREE.Object3D, s: CarSnapshot, pitch: number) => {
       const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
@@ -458,9 +467,9 @@ export class Game {
       race: this.race?.view(),
       rivals: this.level.title,
       place: this.island
-        ? { ...this.place, sky: this.island.air.name, surface: this.island.circuit.surface(this.physics.x, this.physics.z), weather: true, roams: true }
-        : this.arena ? { ...this.place, sky: 'Wet', sector: this.race!.onBranch ? 'Warehouse Shortcut' : this.arena.circuit.surface(this.race!.along), roams: true }
-        : { ...this.place, sky: 'Wet' },
+        ? { ...this.place, sky: this.island.air.name, surface: this.island.circuit.surface(this.physics.x, this.physics.z), open: true, roams: true }
+        : this.arena ? { ...this.place, sky: this.weather!.name, sector: this.race!.onBranch ? 'Warehouse Shortcut' : this.arena.circuit.surface(this.race!.along), roams: true }
+        : { ...this.place, sky: this.weather?.name ?? 'Wet' },
       chart: this.chart,
       events,
     });
@@ -475,6 +484,10 @@ export class Game {
 
     // Keep the sky centred on the camera so it never clips the far plane.
     this.env?.sky.position.copy(this.core.camera.position);
+    if (this.weather) {
+      this.weather.update(dt, this.core.camera);
+      if (this.race) this.race.grip = this.weather.grip;
+    }
     if (this.island) {
       this.island.update(dt, this.core.camera);
       this.island.headlights(this.car.root.position, this.physics.yaw);
@@ -532,7 +545,7 @@ export class Game {
     if (this.input.consume('quieter')) this.audio.music?.turn(-.1);
     if (this.input.consume('carLouder')) this.audio.turn(.1);
     if (this.input.consume('carQuieter')) this.audio.turn(-.1);
-    if (this.input.consume('weather') && this.island) this.hud.note(this.island.nextDay());
+    if (this.input.consume('weather')) this.changeWeather();
     const swap = this.input.consume('map'), leave = this.input.consume('menu'), garage = this.input.consume('garage');
     if ((swap || leave || garage) && this.race) {
       // Each track is its own world, so the page starts afresh on the other one, on the start screen or in the garage.
@@ -542,6 +555,12 @@ export class Game {
     }
     if (this.input.consume('chart') && this.race) this.hud.chart.toggle();
     if (this.input.consume('tuning')) this.tuner.toggle();
+  }
+
+  /** On to the next kind of weather, wherever this is. */
+  private changeWeather(): void {
+    const name = this.island?.nextDay() ?? this.weather?.next();
+    if (name) this.hud.note(name);
   }
 
   private updateStats(dt: number): void {

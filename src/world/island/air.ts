@@ -124,10 +124,29 @@ export function outdoors<T extends THREE.Material>(material: T, key: string, mor
   return material;
 }
 
+/** The northern lights: `curtains(dir, up)`, for a shader with `uTime` and `uNoise`. */
+export const AURORA_GLSL = `
+  // Curtains: thin folded sheets, bright at the hem and fading upwards from green to violet.
+  vec3 curtains(vec3 d, float up) {
+    vec3 c = vec3(0.);
+    for (int i = 0; i < 3; i++) {
+      float k = float(i), alt = 1. + k * .22;
+      vec2 p = d.xz / (up + .16) * alt;
+      float fold = texture2D(uNoise, vec2(p.x * .050 + k * .31 + uTime * .0011, p.y * .018 + k * .17)).r;
+      float line = p.y * .34 + (fold - .5) * 3.4 + k * .75 - .7;
+      float sheet = exp(-pow(line * (line > 0. ? 1.05 : 4.2), 2.));
+      float rays = .45 + .75 * texture2D(uNoise, vec2(p.x * .19 + fold * .9 + uTime * .004, .13 * k)).g;
+      vec3 tint = mix(vec3(.05, 1., .42), vec3(.42, .16, .85), smoothstep(.15, 1.15, line));
+      c += tint * sheet * rays * rays * .30 * smoothstep(.02, .20, up) * (1. - .22 * k);
+    }
+    return c;
+  }`;
+
 const skyFragment = `
   uniform vec3 uTop, uMiddle, uHorizon, uGlow, uSunDir, uSunColour, uCloudLit, uCloudShade, uBelow;
   uniform float uTime, uCover, uAurora, uDisc, uLow, uThick; uniform sampler2D uNoise;
   varying vec3 vDir;
+  ${AURORA_GLSL}
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float cloud(vec2 p) {
     return texture2D(uNoise, p).r * .60 + texture2D(uNoise, p * 2.7 + .3).g * .28 + texture2D(uNoise, p * 7.1 - .2).b * .12;
@@ -142,17 +161,7 @@ const skyFragment = `
       vec2 g = d.xz / max(d.y, .05) * 90.; vec2 id = floor(g);
       float star = step(.9955, hash(id)) * smoothstep(.42, .05, length(fract(g) - .5)) * smoothstep(.03, .3, up);
       c += vec3(.75, .85, 1.) * star * (.35 + .65 * hash(id + 7.)) * uAurora * .8;
-      // Curtains: thin folded sheets, bright at the hem and fading upwards from green to violet.
-      for (int i = 0; i < 3; i++) {
-        float k = float(i), alt = 1. + k * .22;
-        vec2 p = d.xz / (up + .16) * alt;
-        float fold = texture2D(uNoise, vec2(p.x * .050 + k * .31 + uTime * .0011, p.y * .018 + k * .17)).r;
-        float line = p.y * .34 + (fold - .5) * 3.4 + k * .75 - .7;
-        float sheet = exp(-pow(line * (line > 0. ? 1.05 : 4.2), 2.));
-        float rays = .45 + .75 * texture2D(uNoise, vec2(p.x * .19 + fold * .9 + uTime * .004, .13 * k)).g;
-        vec3 tint = mix(vec3(.05, 1., .42), vec3(.42, .16, .85), smoothstep(.15, 1.15, line));
-        c += tint * sheet * rays * rays * uAurora * .30 * smoothstep(.02, .20, up) * (1. - .22 * k);
-      }
+      c += curtains(d, up) * uAurora;
     }
     if (uDisc > 0.) c += uSunColour * (pow(s, 6000.) * 14. + pow(s, 260.) * .16 + pow(s, 24.) * .05) * uDisc;
     vec2 p = d.xz / (up + .16) * .055 + vec2(uTime * .00022, uTime * .0001);
