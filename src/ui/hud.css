@@ -1,6 +1,7 @@
 #hud {
   --edge: clamp(12px, 2vw, 40px);
   --floor: max(var(--edge), env(safe-area-inset-bottom));
+  --dock: var(--floor);
   --accent: #41dfff;
   position: fixed;
   inset: 0;
@@ -14,6 +15,8 @@
   background: radial-gradient(ellipse at center, transparent 54%, #0305110a 74%, #03051174 100%);
 }
 
+/* Netlify puts a badge in that corner of its free sites, 56 pixels high, until somebody hides it. The gauges stand on top. */
+body:has(> #nl-badge-frame) #hud { --dock: max(var(--floor), 66px); }
 #hud [hidden] { display: none !important; }
 #hud:not(.racing) .race-only,
 #hud.racing #hud-track-help,
@@ -224,7 +227,7 @@
 #hud-instruments {
   position: absolute;
   right: max(var(--edge), env(safe-area-inset-right));
-  bottom: var(--floor);
+  bottom: var(--dock);
   width: 24.8em;
   height: 13em;
   text-align: center;
@@ -548,6 +551,8 @@
 }
 @media (max-width: 510px) {
   #hud-start, #hud-track-help { left: 50%; bottom: calc(var(--floor) + 12em); }
+  /* Above the song as well, now that the gauges are higher. */
+  body:has(> #nl-badge-frame) :is(#hud-start, #hud-track-help) { bottom: calc(var(--floor) + 21.8em); }
   #hud .event { font-size: 1.08em; }
   #hud .clock { font-size: .82em; gap: .52em; }
   #hud .rankings { width: 10.7em; }
