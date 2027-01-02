@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { seeded } from './cityTextures';
-import { Air } from './island/air';
+import { modelFleet, type ParkingSpot } from './parked';
+import { makeRadialGlow } from './roadkit';
+import { Air, DAYS } from './island/air';
 import type { Spectator } from './Crowd';
 import { LONG, containerGeometry, containerPaint } from './dockyard';
 import { clamp, lerp, smoothstep } from '../util/math';
@@ -136,9 +138,12 @@ const SECTORS: [number, string][] = [[0, 'Drag strip'], [RAIL - 190, 'Railroad c
 
 export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   const circuit = portStage(), { frames, frameAt, bends, rail, length, place, crossing } = circuit, { train } = crossing, { line } = train;
-  const air = new Air(renderer, scene, 0);
-  const haze = scene.fog as THREE.FogExp2;
-  haze.density = .0019;
+  const air = new Air(renderer, scene, 0, [{
+    ...DAYS[0], name: 'Golden hour', bearing: -16, height: 13, cover: .46, haze: .0028,
+    sun: new THREE.Color(5.1,3.44,2.03), horizon: new THREE.Color(1.04,.78,.57),
+    middle: new THREE.Color(.62,.57,.54), glow: new THREE.Color(2.15,1.44,.84),
+    fillSky: new THREE.Color(.54,.54,.60), fillGround: new THREE.Color(.28,.22,.17),
+  }]);
   const group = new THREE.Group(), people: Spectator[] = [], rng = seeded(4736);
   const { box, rod, cap, draw, parts } = kit(group, CELL);
   const gap = length / frames.length, count = frames.length;
@@ -241,7 +246,13 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   });
   const block = new THREE.MeshStandardMaterial({ map: concrete, roughness: .86, side: THREE.DoubleSide });
   const wall = (o: number): [number, number][] => [[o - .34, 0], [o - .31, .2], [o - .14, .42], [o - .1, .84], [o + .1, .84], [o + .14, .42], [o + .31, .2], [o + .34, 0]];
-  for (const k of [-1, 1]) for (let d = 0; d < length - 1; d += 380) skin(d, Math.min(length, d + 380), (_, at) => wall(k * (rail(at, k) + .3)), block, 16, true);
+  for (const k of [-1, 1]) {
+    // A clear opening for the diagonal freight line at each shoulder.
+    const cut = RAIL + k * (rail(RAIL,k)+.3) * line.dz / line.dx;
+    for (const [start, end] of [[0,cut-4],[cut+4,length]]) {
+      for (let d = start; d < end-1; d += 380) skin(d, Math.min(end, d + 380), (_, at) => wall(k * (rail(at, k) + .3)), block, 16, true);
+    }
+  }
   // Amber reflectors and, on the outside of every bend, boards that say which way.
   for (let i = 0; i < count; i += 8) { const f = frames[i], yaw = Math.atan2(f.tangent.x, f.tangent.z); for (const k of [-1, 1]) { const p = f.at(k * (rail(f.d, k) + .17), .62); box(p.x, p.y, p.z, .05, .12, .2, 0xff9d1f, yaw); } }
   const arrow = paint(256, 256, c => { c.fillStyle = '#f6c12c'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#15130f'; c.beginPath(); c.moveTo(40, 20); c.lineTo(136, 20); c.lineTo(226, 128); c.lineTo(136, 236); c.lineTo(40, 236); c.lineTo(130, 128); c.fill(); });
@@ -274,6 +285,14 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     const f = frameAt(at), m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: .86, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     m.rotation.y = Math.atan2(f.tangent.x, f.tangent.z) + Math.PI; m.position.copy(f.at(x, .012)); m.receiveShadow = true; group.add(m);
   }
+  for(const lane of [2.2,6.6]) decal(paint(256,1024,c=>{
+    const r=seeded(953);
+    for (let i=0;i<85;i++) {
+      const x=128+(i%2?1:-1)*58+(r()-.5)*23;
+      c.strokeStyle='#100c0a36'; c.lineWidth=2+r()*5;
+      c.beginPath(); c.moveTo(x,995); c.quadraticCurveTo(x+r()*10,760,x+(r()-.5)*58,80+r()*740); c.stroke();
+    }
+  }),3.5,34,12,lane);
   decal(paint(1024, 2048, c => {
     for (let i = 0; i < 120; i++) {
       const x = 512 + (i % 2 ? 1 : -1) * (150 + (i % 4 < 2 ? 58 : -58)) + (rng() - .5) * 67, s = 1750 + rng() * 170;
@@ -342,9 +361,19 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
 
   // ---- signals at the crossing
   const flash = [0, 1].map(() => new THREE.MeshBasicMaterial()), tree = [0, 1, 2].map(() => new THREE.MeshBasicMaterial());
+  const glowMap = makeRadialGlow();
+  const signalGlow = [0,1].map(()=>new THREE.SpriteMaterial({map:glowMap,depthWrite:false,blending:THREE.AdditiveBlending,color:0xff2504}));
   const lens = new THREE.CylinderGeometry(.19, .19, .09, 16).rotateX(Math.PI / 2);
   function lamp(x: number, y: number, z: number, material: THREE.Material, toward = -1, size = 1) {
     rod([x, y, z], [x, y, z - .13 * toward], .28 * size, black);
+    const index = flash.indexOf(material as THREE.MeshBasicMaterial);
+    if(index>=0){
+      // Visors, mounting collars and red bloom, all following the real crossing relay.
+      rod([x,y,z-.14*toward],[x,y,z-.32*toward],.2,steel);
+      box(x,y+.26*size,z+.14*toward,.53*size,.05,.41,black);
+      const halo = new THREE.Sprite(signalGlow[index]);
+      halo.position.set(x,y,z+.22*toward); halo.scale.setScalar(2.8); group.add(halo);
+    }
     const m = new THREE.Mesh(lens, material); m.position.set(x, y, z + .025 * toward); m.scale.setScalar(size); group.add(m);
   }
   const gate = crossing.gate, post = (x: number, z: number, toward: number, arm = 0) => {
@@ -401,21 +430,27 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
 
   // ---- fences and wires along the strip, lamp masts along the rest
   const fence = paint(128, 128, c => { c.strokeStyle = '#8a847a'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, 0); c.lineTo(128, 128); c.moveTo(128, 0); c.lineTo(0, 128); c.stroke(); });
-  fence.repeat.set(13, 1);
+  fence.repeat.set(14, 1);
   const wire = new THREE.MeshStandardMaterial({ map: fence, alphaTest: .025, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-  const fenced: [number, number, number][] = [[1, -56, RAIL - 16], [1, RAIL + 28, 700], [-1, 60, RAIL - 22], [-1, 2000, 2400], [1, 2010, 2130], [-1, 2690, length - 130], [1, 2700, 3090]];
+  const fenced: [number, number, number][] = [[1, 58, RAIL - 16], [1, RAIL + 28, 700], [-1, 60, RAIL - 22], [-1, 2000, 2400], [1, 2010, 2130], [-1, 2690, length - 130], [1, 2700, 3090]];
   for (const [k, a, b] of fenced) {
     skin(a, b, (_, d) => [[k * (rail(d, k) + 2.9), .05], [k * (rail(d, k) + 2.9), 2.6]], wire, .2);
-    for (let d = a; d <= b; d += 4) { const p = frameAt(d).at(k * (rail(d, k) + 2.9)); if (p.y < .1) { box(p.x, 1.34, p.z, .08, 2.7, .08, steel); } }
+    for (let d = a; d <= b; d += 4) { const p = frameAt(d).at(k * (rail(d, k) + 2.9)); if (p.y < .1) { box(p.x, 1.34, p.z, .08, 2.7, .08, steel);
+      if(d<700 && d+4<=b){
+        rod([p.x,2.6,p.z],[p.x+k*.32,3.12,p.z],.035,steel);
+        for(const t of [0,.5,1]) rod([p.x+k*.32*t,2.6+.52*t,p.z],[p.x+k*.32*t,2.6+.52*t,p.z+4],.018,steel);
+      } } }
   }
   for (let z = -48; z < 690; z += 32) {
+    // Span the entire crossing instead of ending the cables above the rails.
     if (Math.abs(z - RAIL - 7) < 16) continue;
+    const step = Math.abs(z + 32 - RAIL - 7) < 16 ? 8 : 4;
     const x = 15.6; rod([x, 0, z], [x, 11, z], .145, 0x513923);
     for (const y of [8.7, 10.5]) box(x, y, z, 2.87, .13, .14, 0x483524);
     for (const offset of [-1.2, 0, 1.2]) {
       const h = offset ? 10.75 : 8.95, sag = (j: number) => h - .76 * Math.sin(Math.PI * j / 8);
       rod([x + offset, h - .29, z], [x + offset, h, z], .063, black);
-      for (let i = 0; i < 8; i++) rod([x + offset, sag(i), z + 4 * i], [x + offset, sag(i + 1), z + 4 * i + 4], .022, black);
+      if (z + 32 < 690) for (let i=0; i<8; i++) rod([x+offset,sag(i),z+step*i],[x+offset,sag(i+1),z+step*(i+1)],.022,black);
     }
   }
   const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.9, 1.2) }), heads: THREE.Matrix4[] = [];
@@ -427,6 +462,49 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   }
   const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, .04, .38), glow, heads.length); heads.forEach((m, i) => lights.setMatrixAt(i, m)); group.add(lights);
 
+  // Pipe racks interrupt the long vanishing point and throw bands of shade over the launch lanes.
+  for(const z of [76,183,347,465,659]){
+    for(const s of [-1,1]) {
+      const x=s*13.45;
+      for(const k of [-1,1]) {
+        rod([x,0,z+k],[x,8.2,z+k],.16,steel);
+        rod([x,5,z+k],[x-s*2.5,7.45,z+k],.11,steel);
+        rod([x,7.45,z+k],[-x,7.45,z+k],.11,steel);
+        rod([x,8.25,z+k],[-x,8.25,z+k],.08,rust);
+        for(let j=0;j<8;j++) rod([x*j/8,j%2?7.45:8.25,z+k],[x*(j+1)/8,j%2?8.25:7.45,z+k],.055,steel);
+      }
+      for(let j=0;j<3;j++) box(x,1+j*.31,z,.21,.16,2.2,j%2?black:amber);
+    }
+    for (const k of [-1,0,1]) {
+      const h=8.62+k*.06, a=z+k*.61;
+      rod([-19,h,a],[19,h,a],.24,k===1?rust:0x92877b);
+      for(const x of [-18,-12,-6,0,6,12,18]) rod([x-.08,h,a],[x+.08,h,a],.285,steel);
+      for(const s of [-1,1]) rod([19*s,0,a],[19*s,h,a],.24,k===1?rust:0x92877b);
+    }
+  }
+
+  // Boom cranes on the rail sidings. Cables stand out against the sun, over the low container stacks.
+  for (const [x,z] of [[-56,151],[-42,308],[-59,437],[-53,642]]) {
+    const tint = z===308 ? 0xaa5833 : 0x46616a;
+    for(const s of [-1,1]){
+      const b=z+s*4;
+      for(const e of [-1,1]){
+        rod([x+e*11,0,b],[x+e*6,26,b],.66,tint);
+        rod([x+e*6,26,b],[x-4,40,b],.5,tint);
+        rod([x-4,40,b],[x+e*23,26,b],.095,steel);
+        rod([x-4,40,b],[x+e*14,26,b],.075,steel);
+      }
+      for (const y of [24.7,26]) box(x,y,b,51,.46,.48,tint);
+      for(let j=-24;j<24;j+=2) rod([x+j,24.7,b],[x+j+2,26,b],.09,tint);
+      rod([x-9,10,b],[x+9,10,b],.38,tint);
+      rod([x+16,24.7,b],[x+16,14,b],.055,black);
+    }
+    for(let j=-24;j<=24;j+=4) box(x+j,25,z,.28,.3,8,tint);
+    box(x-17,27,z,7,2.6,8.6,pale);
+    box(x+16,14,z,3,.54,9,amber);
+    box(x+13,23.55,z-3,2.6,2.1,2.8,0x303a42);
+  }
+
   // ---- warehouses
   const siding = paint(256, 512, c => {
     c.fillStyle = '#9b8f7b'; c.fillRect(0, 0, 256, 512);
@@ -435,7 +513,8 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     for (let i = 0; i < 450; i++) { c.fillStyle = '#562e203c'; c.fillRect(r() * 256, r() * 512, r() * 4, r() * 42); }
   });
   siding.repeat.set(5, 1);
-  const tints = [0xffffff, 0xb9c6c4, 0xd9b49a, 0xc9c6a8].map(color => new THREE.MeshStandardMaterial({ map: siding, color, side: THREE.DoubleSide }));
+  const tints = [0xffffff, 0xb9c6c4, 0xd9b49a, 0xc9c6a8];
+  const sidingPanels: {pose: THREE.Matrix4; tint:number}[] = [];
   /** A shed with its doors to the road: `yaw` is the way the front looks. */
   const built: [number, number, number][] = [];
   function shed(x: number, z: number, yaw: number, wide: number, deep: number, h: number, name?: string) {
@@ -444,13 +523,39 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     box(x, h / 2, z, wide, h, deep, 0xa79a88, yaw);
     const skinned = tints[Math.floor(rng() * tints.length)];
     for (const [turn, w, out] of [[0, wide, front], [Math.PI, wide, front], [Math.PI / 2, deep, wide / 2], [-Math.PI / 2, deep, wide / 2]] as const) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), skinned); m.rotation.y = yaw + turn;
-      m.position.set(x + Math.sin(yaw + turn) * (out + .02), h / 2, z + Math.cos(yaw + turn) * (out + .02)); m.receiveShadow = true; group.add(m);
+      const pose=new THREE.Matrix4().makeRotationY(yaw+turn).scale(new THREE.Vector3(w,h,1));
+      pose.setPosition(x+Math.sin(yaw+turn)*(out+.02),h/2,z+Math.cos(yaw+turn)*(out+.02));
+      sidingPanels.push({pose,tint:skinned});
     }
-    box(x, h + .1, z, wide + .8, .35, deep + .8, 0x584d43, yaw);
+    // Half of the freight sheds have a ventilated ridge with a rust-stained standing seam roof.
+    const gable = built.length % 3 !== 0;
+    if (gable) {
+      const rise = 2.85, half = wide/2;
+      for (const k of [-1,1]) {
+        const angle=-k*Math.atan2(rise,half);
+        box(...at(k*half/2,h+rise/2,0),Math.hypot(half,rise)+.9,.28,deep+1,0x786556,yaw,angle);
+        for(let j=-front;j<=front;j+=2.2) box(...at(k*half/2,h+rise/2+.15,j),Math.hypot(half,rise)+.8,.09,.09,0x4b443f,yaw,angle);
+        for(let j=0;j<20;j++) {
+          const up = rise*(1-j/20);
+          box(...at(k*half*(j+.5)/20,h+up/2,0),half/20+.01,up,deep,0x988570,yaw);
+        }
+        for(let j=-front+3;j<front;j+=7) {
+          rod(at(0,h+rise,j),at(0,h+rise+.85,j),.48,steel);
+          rod(at(0,h+rise+.8,j),at(0,h+rise+.95,j),.66,pale);
+        }
+      }
+    } else box(x, h + .1, z, wide + .8, .35, deep + .8, 0x584d43, yaw);
     for (let a = -wide / 2 + 6; a < wide / 2 - 3; a += 10) {
       box(...at(a, 2.75, front + .1), 6.1, 5.5, .13, 0x776e63, yaw); for (let i = 0; i < 14; i++) box(...at(a, .4 * i, front + .18), 6.2, .04, .03, 0x584f46, yaw);
       box(...at(a, 6, front + .7), 7.2, .13, 1.4, rust, yaw); box(...at(a, h - .9, front + .07), 7.2, .95, .12, 0x35444a, yaw); box(...at(a, h + .6, 0), 2, 1, 3, 0x8a8276, yaw);
+      for(const s of [-1,1]){
+        box(...at(a+s*3.2,2.76,front+.22),.19,5.55,.3,0x473d32,yaw);
+        box(...at(a+s*3.45,.62,front+1),.19,1.25,.19,amber,yaw);
+        box(...at(a+s*3.45,.94,front+1),.2,.18,.2,black,yaw);
+        rod(at(a+2.6*s,6,front+1.4),at(a+2.6*s,7,front+.1),.042,steel);
+      }
+      for(let j=-3;j<=3;j++) box(...at(a+j,h-.9,front+.15),.075,1,.05,steel,yaw);
+      box(...at(a,5.89,front+.85),2,.11,.21,0xffefc9,yaw);
       rod(at(a + 5, 0, front + .12), at(a + 5, h, front + .12), .095, rust);
     }
     if (!name) return;
@@ -459,9 +564,16 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   }
   const names = ['PACIFIC COLD', 'PIER 09', 'HARBOR FREIGHT', 'SAN PEDRO ICE', 'BERTH 47', 'WEST COAST STEEL', 'TERMINAL ST.', 'LONG BEACH CO.'];
   let named = 0;
-  for (let z = -32; z < 700; z += 46) { const h = 8 + rng() * 5; for (const x of [33, 76]) if (free(x, z, 20, 8) || (x > 60 && offRail(x, z) > 26)) { const ok = [-20, 20].every(b => [-12, 12].every(a => offRail(x + a, z + b) > 7)) && offRoad(x, z) > 27; if (ok) shed(x, z, -Math.PI / 2, 40, 24, h + (x > 60 ? 4 : 0), x < 60 ? names[named++ % names.length] : undefined); } }
+  for (let z = -32; z < 700; z += 46) { const h = 8 + rng() * 5; for (const x of [33, 76]) if ((x===33 && offRoad(x,z)>31 && offRail(x,z)>28) || (x > 60 && offRail(x, z) > 26)) { const ok = [-20, 20].every(b => [-12, 12].every(a => offRail(x + a, z + b) > 7)) && offRoad(x, z) > 27; if (ok) shed(x, z, -Math.PI / 2, 40, 24, h + (x > 60 ? 4 : 0), x < 60 ? names[named++ % names.length] : undefined); } }
   for (let d = 2710; d < 3080; d += 58) { const f = frameAt(d), p = f.at(36), yaw = Math.atan2(-f.side.x, -f.side.z); if (free(p.x, p.z, 18)) shed(p.x, p.z, yaw, 46, 26, 8 + rng() * 4, names[named++ % names.length]); }
   for (let d = 930; d < 1150; d += 56) { const f = frameAt(d), p = f.at(48), yaw = Math.atan2(-f.side.x, -f.side.z); if (onLand(p.x, p.z) && offShore(p.x, p.z) > 28) shed(p.x, p.z, yaw, 44, 26, 10 + rng() * 4, names[named++ % names.length]); }
+
+  const facades = new THREE.InstancedMesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial({
+    map:siding, bumpMap:siding, bumpScale:.026, roughness:.78,
+  }),sidingPanels.length);
+  sidingPanels.forEach(({pose,tint},i)=>{facades.setMatrixAt(i,pose);facades.setColorAt(i,new THREE.Color(tint));});
+  facades.receiveShadow=true;
+  group.add(facades);
 
   // ---- containers: rows inside the loop by the quay, and a few between the strip and the return road
   const boxes: { x: number; y: number; z: number; yaw: number; color: number }[] = [], colors = [0x9c4935, 0x90432c, 0x335965, 0x405871, 0x984020, 0x8c896f, 0x2f6b55, 0xb9782a, 0x7d2f35];
@@ -582,8 +694,22 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   const watch = (d: number, k: number, n: number) => { for (let i = 0; i < n; i++) { const f = frameAt(d + i * .9), p = f.at(k * (rail(f.d, k) + 1.3 + rng() * 1.1)); people.push({ x: p.x, y: p.y, z: p.z, yaw: Math.atan2(-f.side.x * k, -f.side.z * k) + rng() * .5 - .25, mood: .75 + rng() * .25 }); } };
   watch(-12, 1, 26); watch(QUARTER_MILE - 8, 1, 14); watch(RAIL - 40, 1, 20); watch(1232, 1, 18); watch(length - circuit.finishLead - 8, 1, 14);
 
+  // Crew cars line the strip, facing the opening between the two spectator stands.
+  const parking: ParkingSpot[]=[];
+  const paints=[0x2d343c,0xe16717,0x984047,0xe5e1d6,0x274fa1,0x242327,0xefba29];
+  for (const s of [-1,1]) {
+    for (let z=-22;z<44;z+=3.65){
+      if(Math.abs(z-22)<2 || Math.abs(z-16)<2 || Math.abs(z+16)<2 || (s<0 && (z< -6 || z>13))) continue;
+      parking.push({x:s*16.95,z,yaw:-s*1.3,tint:new THREE.Color(paints[parking.length%paints.length])});
+    }
+    if (s<0) watch(-9,s,22);
+    watch(24,s,24);
+  }
+  let fleet: Awaited<ReturnType<typeof modelFleet>> | undefined;
   // ---- palms along the roads, houses behind the prep area and the big bridge far out
   const palm = (x: number, z: number) => { const h = 9 + rng() * 6, lean = (rng() - .5) * 1.4; rod([x, 0, z], [x + lean * .4, h * .55, z], .24, 0x7c6650); rod([x + lean * .4, h * .55, z], [x + lean, h, z], .19, 0x86705a); const r = 2.9 + rng() * .9; cap(x + lean, h - .1, z, r, r, r, rng() > .5 ? 0x5d7434 : 0x6f7c39, rng() * 6, true); cap(x + lean, h - .5, z, r * .7, r * .8, r * .7, 0x8a7442, rng() * 6, true); };
+  for (const z of [53,103,145,220,263,321,370,440,515,609]) palm(17.8,z);
+  for (const z of [66,124,190,291,387,473]) palm(-19.7,z);
   for (const [from, upto, k] of [[2700, 3100, 1], [3090, 3330, 1], [940, 1170, 1], [2030, 2400, 1], [3000, 3110, -1]] as const) for (let d = from; d < upto; d += 17) { const f = frameAt(d), p = f.at(k * (rail(d, k) + 7.5)); if (offRoad(p.x, p.z) > 13 && offRail(p.x, p.z) > 6 && onLand(p.x, p.z) && offShore(p.x, p.z) > 4) palm(p.x, p.z); }
   for (let x = -210; x < 130; x += 21) for (let z = -182; z > -420; z -= 30) {
     const u = x + rng() * 5, v = z - rng() * 6, w = 9 + rng() * 4, h = 3.2 + (rng() > .7 ? 2.8 : 0), turn = rng() > .5 ? 0 : Math.PI / 2;
@@ -613,6 +739,21 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
       freight.box(0, 1.02, m, 2.8, .5, 16.6, black); freight.box(0, 2.35, m - 1.6, 2, 2.3, 12.6, 0xbf5123); freight.box(0, 2.62, m + 5.4, 2.9, 2.75, 3.2, 0xdf7527); freight.box(0, 1.9, m + 7.5, 2.2, 1.35, 1.4, 0xdf7527);
       freight.box(0, 3.35, m + 5.4, 2.94, .75, 3.24, 0x1d2428); freight.box(0, 3.98, m + 5.4, 3, .16, 3.5, black); freight.box(0, 3.6, m - 1.6, 1.7, .3, 11, black); freight.box(0, 1.42, m, 2.94, .3, 16.5, 0xfeb322); freight.box(0, .62, m + 8.35, 2.7, .8, .35, 0xd8d2c4);
       for (const s of [-1, 1]) { for (let k = -7; k < 7; k += 1.4) freight.box(1.4 * s, 1.95, m + k, .05, .85, .05, pale); freight.box(1.4 * s, 2.36, m - .4, .05, .06, 14, pale); }
+      // Diesel louvers, cab pillars, couplers, handrails and bogies.
+      for(const k of [-1,1]){
+        for(let j=0;j<27;j++) freight.box(k*1.02,2.98,m-7+j*.27,.07,.97,.15,0x302e29);
+        freight.box(k*1.04,2.19,m-1.68,.06,.21,12,amber);
+        freight.box(k*1.07,2.34,m-1.68,.03,.052,12,black);
+        for(const a of [3.86,4.85,6.1,6.95]) freight.box(k*1.485,3.36,m+a,.075,.83,.1,0xc96425);
+        freight.box(k*.95,3.4,m+7.04,.085,.94,.09,rust);
+        for(const a of [-5,5]) {
+          freight.box(k*1.16,.65,m+a,.23,.44,3.6,0x38322e);
+          for(const b of [-.8,.8]) freight.rod([k*1.19,.52,m+a+b],[k*1.33,.52,m+a+b],.23,steel);
+        }
+        freight.box(k*1.39,2.84,m+5.43,.16,.17,3.33,amber);
+      }
+      freight.rod([0,3.65,m-1],[0,4.06,m-1],.32,black);
+      freight.box(0,.55,m+8.52,.46,.39,.74,0x36312d);
       for (const a of [-5.6, -4, 4, 5.6]) freight.rod([-1.2, .5, m + a], [1.2, .5, m + a], .5, black);
       z -= 17;
     }
@@ -629,6 +770,23 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     return set;
   }
   const trains = [consist(), consist()];
+  // Small plumes drift downwind behind each diesel. Only the nearest train needs them.
+  const smoke = Array.from({length:18},()=> {
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({map:glowMap,color:0x594e43,transparent:true,depthWrite:false}));
+    group.add(puff);
+    return puff;
+  });
+  function exhaust(head:number, camera:THREE.Camera) {
+    const nearby=Math.abs(head)<155 && Math.abs(camera.position.z-RAIL)<170;
+    smoke.forEach((puff,i)=>{
+      puff.visible=nearby;
+      if (!nearby) return;
+      const age=(time*.72+i/18)%1;
+      puff.position.set(...along(head-9.5-(i%2)*17-age*23,age*2.6,4.1+age*4.6));
+      puff.material.opacity=.45*(1-age);
+      puff.scale.setScalar(1.35+age*8);
+    });
+  }
 
   const chart = {
     land: outline.map(p => [clamp(p.x, -900, 620), clamp(p.z, -460, 1420)] as [number, number]),
@@ -638,19 +796,27 @@ export function buildPort(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   let time = 0;
   return {
     group, circuit, people, air, chart,
+    crowdCenters: [QUARTER_MILE,RAIL-26,RAIL+62,1030,1232,length-circuit.finishLead].map(d=>frameAt(d).at(0,1.4)),
+    async load() { fleet=await modelFleet(parking); group.add(fleet.group); },
     /** What this part of the lap is called. */
     sectorAt: (d: number) => SECTORS.reduce((name, [from, to]) => d >= from ? to : name, SECTORS[0][1]),
     update(dt: number, camera: THREE.Camera, countdown = 8, drag = false) {
       time += dt;
       air.update(dt, camera);
-      haze.density = .0019;
+      fleet?.update(camera.position);
       ripple.offset.set(time * .012, time * .007);
       for (const { at, group: part } of parts) part.visible = Math.hypot(at.x - camera.position.x, at.y - camera.position.z) < SEEN;
-      [train.head, train.leaving].forEach((head, i) => { const set = trains[i]; set.visible = head > -760 && head < 640; if (set.visible) set.position.set(...along(head)); });
-      for (let i = 0; i < 2; i++) flash[i].color.setRGB(train.closing ? Math.floor(time * 2.4) % 2 === i ? 6 : .24 : .2, .018, .004);
+      const departing = train.departing(countdown);
+      exhaust(Math.abs(train.head)<Math.abs(departing)?train.head:departing,camera);
+      [train.head, departing].forEach((head, i) => { const set = trains[i]; set.visible = head > -760 && head < 640; if (set.visible) set.position.set(...along(head)); });
+      for (let i = 0; i < 2; i++) {
+        const on = (train.closing || countdown > .45) && Math.floor(time * 2.4) % 2 === i;
+        flash[i].color.setRGB(on ? 8 : .07,on ? .06 : .006,.003);
+        signalGlow[i].opacity = on ? .84 : 0;
+      }
       arms.forEach(({ pivot, pole, beads, piece, reach }, i) => {
         const gone = train.broken[i];
-        pivot.rotation.z = Math.sign(reach) * (1 - smoothstep(0, 1, train.arms)) * 1.42; pivot.visible = !drag || i > 0;
+        pivot.rotation.z = Math.sign(reach) * (1 - smoothstep(0, 1, Math.max(train.arms, countdown-.35))) * 1.42; pivot.visible = !drag || countdown > 0 || i > 0;
         pole.scale.x = gone ? .26 : 1; pole.position.x = reach / 2 * pole.scale.x; beads.forEach(b => b.visible = !gone); piece.visible = gone;
       });
       const phase = countdown <= 0 ? 2 : countdown <= 1 ? 1 : 0;

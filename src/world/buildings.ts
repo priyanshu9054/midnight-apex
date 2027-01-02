@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CROSS_TOWN_Z } from './height';
 import { makeBillboards, makeFacade, makeKanbanAtlas, makeNeonAtlas, makeTowerTexture, seeded } from './cityTextures';
 import { buildFront, wallMaterial, windowMaterial } from './facades';
 import { bayQuad, shopGlass, SHOP_LIGHT } from './shopGlass';
@@ -75,6 +76,10 @@ export function buildBlock(frames: Frame[], opts: BlockOptions, buckets: Buckets
     const frame = frameAt(frames, d + width / 2);
     if (!frame) break;
 
+    if (frame.pos.x > 104 && Math.abs(frame.pos.z - CROSS_TOWN_Z) < width/2 + 11) {
+      d += width + opts.gap;
+      continue;
+    }
     const floors = Math.max(1, Math.round((opts.minHeight + rng() * (opts.maxHeight - opts.minHeight)) / FLOOR_HEIGHT));
     const height = floors * FLOOR_HEIGHT;
     const depth = 16 + rng() * 14;
@@ -245,14 +250,22 @@ export function buildTowers(): THREE.Group {
     glow.push(tinted(new THREE.BoxGeometry(1.3, 1.3, 1.3).translate(x, y + h * .14, z), new THREE.Color(4, .12, .1)));
   };
   // Outside the boulevard, then a spine between the two straights, then both ends of the avenue.
-  for (let z = -330; z < 380; z += 34 + rng() * 16) {
+  for (let z = -330; z < 286; z += 34 + rng() * 16) {
+    if (Math.abs(z - CROSS_TOWN_Z) < 30) continue;
     tower(-62 - rng() * 22, z, 22 + rng() * 12, 22 + rng() * 10, 62 + rng() * 78);
     if (rng() < .8) tower(-124 - rng() * 60, z + 14, 26 + rng() * 14, 26, 96 + rng() * 110);
     if (Math.abs(z) < 250) tower(60 + (rng() - .5) * 10, z, 20 + rng() * 8, 20 + rng() * 9, 58 + rng() * 86);
   }
   for (const end of [-1, 1]) for (let i = 0; i < 13; i++) {
-    tower(-110 + i * 24 + rng() * 9, end * (392 + rng() * 80), 22 + rng() * 14, 24, 90 + rng() * 140);
+    tower(-110 + i * 24 + rng() * 9, end * ((end > 0 ? 903 : 392) + rng() * 80), 22 + rng() * 14, 24, 90 + rng() * 140);
   }
+  // The river cut looks back across two layers of the city.
+  for (let z=355;z<850;z+=42) {
+    tower(-330-rng()*80,z,30,32,72+rng()*116);
+    if (z<653) tower(-68+rng()*87,z+50,31,31,64+rng()*104);
+    tower(610+rng()*75,z,37,33,61+rng()*98);
+  }
+  for (let x=130;x<505;x+=51) tower(x,915+rng()*70,38,31,87+rng()*129);
   const clear = (m: THREE.Material) => {
     m.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `

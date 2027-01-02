@@ -37,7 +37,7 @@ is licensed under [Creative Commons Attribution 4.0](https://creativecommons.org
 | `lykan.glb` | [lykan hypersports car](https://sketchfab.com/3d-models/231de71589a04c3387eb99d8284b1609) | shindedhirendra780 | Visitor; grille mesh simplified, cabin from the Evolution |
 | `daytona.glb` | [1969 Dodge Charger Daytona Barn Find](https://sketchfab.com/3d-models/05b3cdd5c4ef4446a88345f622a4e1db) | Emmanual Robinson, Jr. | Visitor; bonnet closed, engine and rust removed, pop-up headlamps, tail lamps and a slatted grille added |
 | `s2000.glb` | [TOON Japan : Honda S2000](https://sketchfab.com/3d-models/f1a1ee2e7b7648e6bea693434333370c) | LePoint_BAT | Visitor; number plates and hard top removed, rear cover, hoops and rear wing added |
-| `eclipse.glb` | [Generic Coupe "Azura"](https://sketchfab.com/3d-models/2e1a3699de7e4f688d328dc005ef1aac) | mk2design | Visitor, called Eclipse in the game; number plate and original wing removed, door panels, rear wing and roof scoop added, cabin from the Evolution |
+| `eclipse.glb` | [Generic Coupe "Azura"](https://sketchfab.com/3d-models/2e1a3699de7e4f688d328dc005ef1aac) | mk2design | Visitor, called Eclipse in the game; roof, glass, doors and wings kept; bumpers, skirts, roof scoop, lamps, rear wing, wheels, roll cage and badge are our own (`art/scripts/eclipse_kit.py`), front seats and cabin from the Evolution |
 
 Changes made by `art/scripts/import_cars.py` (the added parts are our own, built in
 `art/scripts/car_parts.py`): rescaled to real dimensions,

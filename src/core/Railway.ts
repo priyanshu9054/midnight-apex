@@ -36,6 +36,11 @@ export class Railway {
   /** Lamps, bell and barriers. */
   get closing() { return this.due < WARNING; }
 
+  /** A previous freight clears the line during the opening shots. It is gone before the race clock starts. */
+  departing(countdown: number): number {
+    return Number.isFinite(this.leaving) ? this.leaving : this.length + this.zone + 8 - countdown * this.speed;
+  }
+
   /** The first train comes about when the field does. */
   reset(off = false): void {
     this.off = off;

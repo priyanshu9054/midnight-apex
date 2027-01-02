@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roadGrit } from '../world/roadkit';
 import { streetHeight, streetPitch, streetRoll } from '../world/height';
 import { clamp01, damp } from '../util/math';
 import { RINGS, type CarModel } from './CarModel';
@@ -52,7 +53,9 @@ export class CarEffects {
           uGlow: { value: new THREE.Color(underglow ?? 0) }, uGlowLevel: { value: underglow === null ? 0 : glow },
           uBrake: { value: 0 }, uBeam: { value: beams }, uFire: { value: 0 }, uWet: { value: 1 }, uDark: { value: 1 },
           uLamp: { value: new THREE.Vector2(Math.abs(t.headlights[0]?.x ?? .6), t.headlights[0]?.z ?? 1.9) },
-          uTail: { value: new THREE.Vector2(Math.abs(t.taillights[0]?.x ?? .55), t.taillights[0]?.z ?? -2.1) },
+          uTail: { value: new THREE.Vector3() },
+          uAxles: { value: new THREE.Vector4(Math.abs(t.hubs[0].x), t.hubs[0].z, Math.abs(t.hubs[2].x), t.hubs[2].z) },
+          uPaving: { value: roadGrit() },
           uLamps: car.damage.uniforms.uLamps,
         },
         vertexShader: `
@@ -65,37 +68,49 @@ export class CarEffects {
             gl_Position = projectionMatrix * viewMatrix * at;
           }`,
         fragmentShader: `
-          uniform vec3 uGlow; uniform float uGlowLevel, uBrake, uBeam, uFire, uWet, uDark; uniform vec2 uLamp, uTail; uniform vec4 uLamps;
+          uniform vec3 uGlow; uniform float uGlowLevel, uBrake, uBeam, uFire, uWet, uDark; uniform vec2 uLamp;
+          uniform vec3 uTail; uniform vec4 uLamps, uAxles; uniform sampler2D uPaving;
           varying vec2 p; varying vec2 w; varying vec3 eye;
-          float hash(vec2 q) { q = fract(q * vec2(123.34, 456.21)); q += dot(q, q + 45.32); return fract(q.x * q.y); }
-          float noise(vec2 q) { vec2 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f);
-            return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.), f.x), f.y); }
+          float contact(vec2 axle) {
+            vec2 offset = (vec2(abs(p.x), p.y) - axle) * vec2(4.8, 3.1);
+            return exp(-dot(offset, offset));
+          }
           void main() {
             vec2 q = abs(p) - vec2(.62, 1.85);
             float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.);
             float shadow = 1. - smoothstep(-.12, .52, d);
-            float grit = .34 + 1.25 * noise(w * 13.) * (.45 + .75 * noise(w * 47.));
+            float tire = contact(uAxles.xy) + contact(uAxles.zw);
+            shadow = mix(shadow, 1., tire);
+            // Both scales stay anchored to the pavement as a car slides across it.
+            float grain = texture2D(uPaving, w * .29).r - .5;
+            float ripple = texture2D(uPaving, w * .083 + .36).r - .5;
+            float grit = 1. + .72 * grain + .44 * ripple;
             // Neon tubes along the sills: brightest just outside the shadow.
             float ring = exp(-max(d - .12, 0.) * 3.6) * smoothstep(-.55, .18, d);
-            vec3 light = uGlow * uGlowLevel * ring * .095;
+            vec3 light = uGlow * uGlowLevel * ring * .082 * (1. - tire);
             vec3 toEye = eye - vec3(p.x, 0., p.y);
             vec2 sight = normalize(toEye.xz);
             toEye = normalize(toEye);
             for (float s = -1.; s < 2.; s += 2.) {
               vec2 h = p - vec2(s * uLamp.x, uLamp.y);
-              float width = .42 + h.y * .17;
-              float beam = exp(-pow((h.x - s * h.y * .03) / width, 2.)) * smoothstep(.5, 4.5, h.y) / (1. + h.y * h.y * .012) * (1. - smoothstep(14., 23., h.y));
+              float width = .42 + max(h.y, 0.) * .17;
+              float spread = (h.x - s * h.y * .03) / width;
+              float beam = exp(-spread * spread) * smoothstep(.5, 4.5, h.y) / (1. + h.y * h.y * .012) * (1. - smoothstep(14., 23., h.y));
               light += vec3(.72, .84, 1.) * beam * uBeam * .035 * (s > 0. ? uLamps.x : uLamps.y);
               float lit = s > 0. ? uLamps.z : uLamps.w;
-              vec2 r = p - vec2(s * uTail.x, uTail.y);
-              float red = exp(-abs(r.x) * 2.6) * smoothstep(.1, -.5, r.y) * exp(r.y * .50);
+              vec2 r = p - vec2(s * uTail.x, uTail.z);
+              float red = exp(-abs(r.x) * 2.6) * (1. - smoothstep(-.5, .1, r.y)) * exp(min(0., r.y) * .54);
               light += vec3(1., .018, .012) * lit * red * (.05 + .15 * uBrake) * uDark;
               // The lamp mirrored in the film of water, smeared towards whoever is looking.
-              vec3 halfway = normalize(toEye + normalize(vec3(s * uTail.x, .82, uTail.y - .06) - vec3(p.x, 0., p.y)));
-              vec2 slope = halfway.xz / halfway.y;
-              float across = dot(slope, vec2(-sight.y, sight.x)), down = dot(slope, sight);
-              float smear = exp(-across * across * 330. - down * down * 17.) * step(p.y, uTail.y);
-              light += vec3(1., .035, .018) * lit * smear * (.35 + .9 * grit) * (.15 + .85 * pow(1. - toEye.y, 3.)) * (.55 + .8 * uBrake) * uWet;
+              vec3 halfway = toEye + normalize(vec3(-r.x, uTail.y, -r.y - .06));
+              vec2 slope = halfway.xz / max(halfway.y, .02);
+              float across = dot(slope, vec2(-sight.y, sight.x)) + .06 * ripple;
+              float down = dot(slope, sight) + .11 * grain;
+              // A sharp red core surrounded by a much wider, rough reflection.
+              float lobe = across * across * 235. + down * down * 9.;
+              float smear = (.70 * exp(-lobe) + .17 * exp(-lobe * .17)) * (1. - smoothstep(-.32, 0., r.y));
+              float sheen = .32 + .68 * pow(clamp(1. - toEye.y, 0., 1.), 3.);
+              light += vec3(1., .035, .018) * lit * smear * sheen * (1. + .86 * grain) * (.82 + .94 * uBrake) * uWet;
             }
             float fire = exp(-dot(p - vec2(.4, -3.), p - vec2(.4, -3.)) * .55);
             light += mix(vec3(1., .42, .1), vec3(.3, .35, 1.), clamp(uFire - 1., 0., 1.)) * fire * min(uFire, 1.4) * .22;
@@ -129,6 +144,7 @@ export class CarEffects {
       p.x = (i ? -1 : 1) * rings.reduce((sum, r) => sum + r[0], 0) / rings.length;
       p.y = rings.reduce((sum, r) => sum + r[1], 0) / rings.length;
     });
+    this.road.material.uniforms.uTail.value.set(Math.abs(tail[0].x), tail[0].y, tail[0].z);
     for (const p of tail) quad(p, 0);
     for (const p of mirrored(t.headlights)) quad(new THREE.Vector3(p.x, lampY, p.z + .05), 1);
     const glareGeo = new THREE.BufferGeometry();

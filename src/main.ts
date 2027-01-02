@@ -1,6 +1,6 @@
 import { Game } from './core/Game';
 import { MotorAudio } from './core/MotorAudio';
-import { RendererCore, type QualityPreset } from './core/Renderer';
+import { RendererCore, PRESETS } from './core/Renderer';
 import { lookOf, recall } from './car/garage';
 import { GarageMenu, type MyCar } from './ui/GarageMenu';
 import { trackById } from './config/tracks';
@@ -29,7 +29,7 @@ async function boot() {
   const bootScreen = document.getElementById('boot')!;
   const params = new URLSearchParams(location.search);
   const proving = params.get('scene') === 'track';
-  const quality = (params.get('quality') ?? 'high') as QualityPreset;
+  const quality = PRESETS.find(q => q === params.get('quality')) ?? 'high';
   addEventListener('popstate', () => location.reload());
   // One soundtrack from the first menu to the finish line.
   const audio = new MotorAudio();

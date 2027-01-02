@@ -46,6 +46,15 @@ function garage({ kit, lamps, glows, signs, people, cars }: Put): void {
   for (let k = 0; k < HALL.bays; k++) for (const r of [-4.25, 4.25]) { const p = at(r, ROOF - .84, -half + (k + .5) * HALL.pitch); const worn = r === -4.25 && k === 8; lamps.add(p.x, p.y, p.z, WARM, 26, !worn); if (!worn) glows.halo(p.x, p.y, p.z, AMBER, 2.2, .2); }
   // Cold strips along the foot of both barriers, and light boxes hung over the walkways where drivers look.
   for (const e of [-1, 1]) {
+    for (let i = 1; i < HALL.bays; i++) {
+      const a = -half + i * HALL.pitch, r = e * (HALL.inner - .59);
+      const tint = i % 3 ? 0xff28af : 0xa552ff;
+      box('steel', [.14, 4.75, .27], r, 2.77, a, DARK);
+      box('glow', [.07, 4.55, .12], r - e * .11, 2.77, a, tint, 5);
+      const p = at(r - e * .27, 3.1, a);
+      lamps.add(p.x,p.y,p.z,tint,30,true);
+      glows.halo(p.x,p.y,p.z,tint,2.8,.34);
+    }
     box('glow', [.03, .05, half * 2], e * (W - .035), .085, 0, CYAN, 2.4);
     (['ad1', 'ad3', 'ad0', 'ad2'] as const).forEach((ad, k) => {
       const a = -half + (k * 3 + (e > 0 ? 1.18 : 2.18)) * HALL.pitch, r = e * (W + 3.5), p = at(r, 4.02, a - .11);

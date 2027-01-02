@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CarPhysics, CarSnapshot } from './CarPhysics';
 import { CarEffects, type CarEffectState } from './CarEffects';
 import { CarModel, loadCarTemplate, type CarId, type CarLook } from './CarModel';
-import { GARAGE } from './garage';
+import { GARAGE, NEON } from './garage';
 
 /**
  * The player's car. Beyond what every car shows it carries real lights:
@@ -19,7 +19,7 @@ export class PlayerCar {
 
   private constructor(model: CarModel) {
     this.model = model;
-    this.effects = new CarEffects(model, 0x00a8ff, 1, 2.3);
+    this.effects = new CarEffects(model, NEON[model.template.id] ?? 0x00a8ff, 1, 2.3);
     const beam = this.beam = new THREE.SpotLight(0xdce9ff, 60, 85, .42, .9, 1.55);
     beam.position.set(0, .72, 2.35);
     beam.target.position.set(0, -.9, 24);

@@ -1,7 +1,35 @@
-/** Raised port viaduct. Both transitions meet the flat streets at zero grade. */
+/** Centre of the cross-town freeway at the grid and below the port road. */
+export const CROSS_TOWN_Z = -175;
+
+// Eased grades meet level concrete at each portal. The long axes of the
+// ramps are straight so both edges, traffic and the chase camera agree.
+function ramp(value: number, from: number, to: number): number {
+  const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return t*t*(3 - 2*t);
+}
+
+export function basement(x: number, z: number): boolean {
+  return z > 602 && x > 150;
+}
+
+export function riverTunnel(x: number, z: number): boolean {
+  return x < -170 && z > 454 && z < 581;
+}
+
+/** Bayside ramps meet the flat streets at zero grade. */
 function cityHeight(x: number, z: number): number {
+  if (z > 325) {
+    if (x < -115) return -5.8 * ramp(z, 365, 455) * (1 - ramp(z, 602, 686));
+    if (z > 755) return -10.2 * ramp(x, 102, 226);
+    // Keep the B1 exit grade east of the downtown streets at the same latitude.
+    if (x < 150) return 0;
+    if (z > 540) return -5.1 * (1 + ramp(x, 285, 369)) * ramp(z, 550, 633);
+    return 9.6 * ramp(x, 242, 376) * (1 - ramp(z, 520, 540));
+  }
   if (Math.abs(x - 122) > 17 || Math.abs(z + 108) >= 112) return 0;
-  return 2.25 * (1 + Math.cos((z + 108) * Math.PI / 112));
+  // Climb out of the tunnel, carry the racing line over the cross-town traffic, then drop back to the quay.
+  const t = z < -148 ? (z + 220) / 72 : (4 - z) / 152;
+  return 4.3 * (1 - Math.cos(Math.PI * t));
 }
 
 type Ground = (x: number, z: number, near: number) => number;

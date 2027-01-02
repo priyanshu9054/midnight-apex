@@ -2,7 +2,7 @@ import { live } from '../config/tuning';
 import type { DriverInput } from '../car/CarPhysics';
 import { clamp01 } from '../util/math';
 
-export type ActionName = 'camera' | 'reset' | 'pause' | 'tuning' | 'mute' | 'manual' | 'upshift' | 'downshift' | 'duel' | 'event' | 'start' | 'song' | 'music' | 'carLouder' | 'carQuieter' | 'weather' | 'map' | 'menu' | 'garage' | 'chart';
+export type ActionName = 'camera' | 'reset' | 'pause' | 'tuning' | 'mute' | 'manual' | 'upshift' | 'downshift' | 'duel' | 'event' | 'start' | 'song' | 'music' | 'carLouder' | 'carQuieter' | 'quality' | 'weather' | 'map' | 'menu' | 'garage' | 'chart';
 
 /**
  * Keyboard + gamepad. Raw axes only — the smoothing that gives the steering its
@@ -66,6 +66,7 @@ export class Input {
       case 'KeyJ': this.pressed.add('music'); break;
       case 'Equal': this.pressed.add('carLouder'); break;
       case 'Minus': this.pressed.add('carQuieter'); break;
+      case 'KeyP': this.pressed.add('quality'); break;
       case 'KeyT': this.pressed.add('weather'); break;
       case 'KeyG': this.pressed.add('map'); break;
       case 'KeyH': this.pressed.add('menu'); break;

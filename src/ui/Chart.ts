@@ -4,6 +4,8 @@ import { oneWay, type RaceView } from './HUD';
 export interface ChartFacts {
   /** Names of its parts, and where to write them. */
   places?: { name: string; x: number; z: number; shortcut?: boolean; /** Somewhere a race can end early. */ risky?: boolean }[];
+  /** Grade for city routes whose race distances are measured in plan view. */
+  elevation?: (x: number, z: number) => number;
   /** Outline of the land, where there is water round it. */
   land?: [number, number][];
 }
@@ -158,7 +160,7 @@ export class Chart {
     }
   }
 
-  private lay(race: RaceView, title: string, local: string, { places = [], land }: ChartFacts, w: number, h: number): void {
+  private lay(race: RaceView, title: string, local: string, { places = [], land, elevation }: ChartFacts, w: number, h: number): void {
     const { route, branch } = race, closed = !oneWay(race.mode), unit = Math.min(w, h) / 620;
     this.canvas.width = this.still.width = w;
     this.canvas.height = this.still.height = h;
@@ -187,11 +189,23 @@ export class Chart {
     }
     if (branch) { line(branch, 11, CASING); line(branch, 4.5, SHORT); }
     line(route, 15, CASING, closed);
-    line(route, 7.5, ROAD, closed);
+    line(route, 7.5, elevation ? '#ff499d' : ROAD, closed);
+    if (elevation) {
+      // Break the edge of the line at the underground sections.
+      for (let i = 0, run: Spot[] = []; i <= route.length; i++) {
+        const p = route[i];
+        if (p && elevation(p.x,p.z) < -3) { run.push(p); continue; }
+        if (run.length) {
+          line(run, 11, '#9f55f6');
+          c.setLineDash([7*unit, 6*unit]); line(run, 4, '#ffdcfe'); c.setLineDash([]);
+          run = [];
+        }
+      }
+    }
     // What runs over the top is drawn again, with a shadow on the road below.
     for (let i = 0, run: Spot[] = []; i <= route.length; i++) {
       const p = route[i];
-      if (p && (p.y ?? 0) > UP) { run.push(p); continue; }
+      if (p && (elevation ? elevation(p.x,p.z) : p.y ?? 0) > UP) { run.push(p); continue; }
       if (run.length > 4) { c.lineCap = 'butt'; line(run, 18, '#03060e'); line(run, 11, '#7fd4ff'); line(run, 6.5, ROAD); c.lineCap = 'round'; }
       run = [];
     }

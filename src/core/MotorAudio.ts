@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CarPhysics } from '../car/CarPhysics';
 import { clamp, clamp01 } from '../util/math';
-import { standAt, streetHeight } from '../world/height';
+import { basement, riverTunnel, CROSS_TOWN_Z, standAt, streetHeight } from '../world/height';
 import { tunnelEnd, tunnelStart } from '../world/expressway';
 import { Music } from './Music';
 import { Spoken } from './Spoken';
@@ -392,7 +392,10 @@ export class Mix {
     to(this.master.gain, silent ? 0 : .46 * (volume / .7) ** 1.6, .03);
     if (silent) return;
     to(this.glass.frequency, s.cabin ? 2600 : 18000, .1);
-    const covered = s.enclosed ?? +(car.x > 105 && car.z > tunnelEnd - 4 && car.z < tunnelStart + 4);
+    const underpass = Math.abs(car.x) < 11 && Math.abs(car.z - CROSS_TOWN_Z) < 10;
+    const tunnel = riverTunnel(car.x,car.z) || basement(car.x,car.z)
+      || (car.x > 105 && car.z > tunnelEnd - 4 && car.z < tunnelStart + 4);
+    const covered = s.enclosed ?? (underpass ? .8 : +tunnel);
     to(this.echo.gain, .055 + .565 * covered, .15);
 
     // ---- when the player's car may be heard: on the gas and rolling. A gear change lifts for a moment; that is no pause.
@@ -536,10 +539,10 @@ export class Mix {
   /** The bell at the crossing, and the train: its horn from far away, its weight from near. */
   private railway(race: Race): void {
     const train = race.venue.crossing?.train, t = this.context.currentTime, seen = this.seen;
-    if (!train || race.countdown > 0) { this.loops.train.level.gain.setTargetAtTime(0, t, .1); return; }
+    if (!train || race.countdown === READY) { this.loops.train.level.gain.setTargetAtTime(0, t, .1); return; }
     const { line } = train, x = this.eye.x - line.x, z = this.eye.z - line.z, here = x * line.dx + z * line.dz, beside = x * line.dz - z * line.dx;
     const carry = (d: number, far: number) => clamp01(1 - d / far) ** 1.6, bell = carry(Math.hypot(x, z), 260);
-    if (train.closing && bell > .01 && t > seen.bell) {
+    if ((train.closing || race.countdown > 0) && bell > .01 && t > seen.bell) {
       seen.bell = t + .36;
       for (const [hz, level] of [[1180, .11], [1764, .05], [2950, .03]]) this.tone(hz, .34, level * bell, 0, 'sine', .995);
     }
@@ -549,7 +552,7 @@ export class Mix {
       if (near > .01) for (const hz of [277, 330, 392, 494]) this.tone(hz, long, .06 * near, 0, 'sawtooth', .985);
     }
     seen.due = train.due;
-    const ahead = clamp(here, train.head - train.length, train.head), gone = clamp(here, train.leaving - train.length, train.leaving);
+    const ahead = clamp(here, train.head - train.length, train.head), departing = train.departing(race.countdown), gone = clamp(here, departing - train.length, departing);
     const near = carry(Math.hypot(Math.min(Math.abs(here - ahead), Math.abs(here - gone)), beside), 170);
     this.loops.train.level.gain.setTargetAtTime(1.1 * near, t, .1);
     if (near > .25 && t > seen.joint) {

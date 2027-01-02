@@ -16,9 +16,9 @@ type Ctx = CanvasRenderingContext2D;
 const along = (z: number) => WIDE / 2 - z / SPAN * WIDE, up = (y: number) => FLANK * (1 - y / 1.2), over = (x: number) => TOP + (x / ACROSS + .5) * FLANK;
 
 function pen(g: Ctx, across: (v: number) => number) {
-  const trace = (p: number[], round: boolean, close: boolean) => {
+  const trace = (p: number[], round: boolean, close: boolean, on = false) => {
     const n = p.length / 2, X = (i: number) => along(p[(i + n) % n * 2]), Y = (i: number) => across(p[(i + n) % n * 2 + 1]);
-    g.beginPath(); g.moveTo(X(0), Y(0));
+    if (on) g.lineTo(X(0), Y(0)); else { g.beginPath(); g.moveTo(X(0), Y(0)); }
     for (let i = 0; i < (close ? n : n - 1); i++) {
       if (!round) { g.lineTo(X(i + 1), Y(i + 1)); continue; }
       // A smooth line through every point.
@@ -31,12 +31,20 @@ function pen(g: Ctx, across: (v: number) => number) {
     flat(fill: string, ...p: number[]) { trace(p, false, true); g.fillStyle = fill; g.fill(); },
     soft(fill: string, ...p: number[]) { trace(p, true, true); g.fillStyle = fill; g.fill(); },
     line(ink: string, metres: number, ...p: number[]) { trace(p, true, false); g.strokeStyle = ink; g.lineWidth = metres / SPAN * WIDE; g.lineCap = g.lineJoin = 'round'; g.stroke(); },
+    /** Smooth curves that meet in sharp points. An `edge` is drawn round it that many metres wide. */
+    blade(fill: string, edge: string, metres: number, ...runs: number[][]) {
+      runs.forEach((run, i) => trace(run, true, false, i > 0)); g.closePath();
+      if (metres) { g.strokeStyle = edge; g.lineWidth = metres * 2 / SPAN * WIDE; g.lineJoin = 'miter'; g.miterLimit = 5; g.stroke(); }
+      g.fillStyle = fill; g.fill();
+    },
+    /** Take away what `draw` covers, so the paint shows through. */
+    bare(draw: () => void) { g.save(); g.globalCompositeOperation = 'destination-out'; draw(); g.restore(); },
   };
 }
 
 /** One flank, nose to the left. Called inside a mirrored canvas for the right side. */
 export function signatureFlank(g: Ctx, car: Signature): void {
-  const { flat, soft, line } = pen(g, up);
+  const { flat, soft, line, blade, bare } = pen(g, up);
   if (car === 'supra') {
     flat(BLACK, .42, .97, .10, 1.2, -.98, 1.2, -.98, 1.19, -.66, 1.185, -.66, 1.145, .06, 1.165, .36, .97);
     // A steel wing spread over the door: long feathers sweeping up and back from one shoulder.
@@ -66,14 +74,32 @@ export function signatureFlank(g: Ctx, car: Signature): void {
     // Gills behind the front wheel.
     for (let i = 0; i < 3; i++) soft(BLACK, .815 - i * .012, .60 - i * .105, .745 - i * .006, .615 - i * .105, .735 - i * .006, .545 - i * .105, .800 - i * .012, .525 - i * .105);
   } else if (car === 'eclipse') {
-    // A breaking wave that starts as a white point on the door and fills the back wing.
-    soft('#e9eef5', .78, .505, .36, .690, -.14, .775, -.60, .800, -.30, .690, .02, .590, .24, .545);
-    soft('#1b58c9', .42, .565, .10, .700, -.36, .780, -.90, .835, -1.50, .868, -2.16, .865, -2.16, .700, -1.72, .655, -1.30, .690, -.96, .615, -.62, .500, -.20, .500, .14, .530);
-    soft('#0d2f86', -.20, .600, -.70, .700, -1.30, .760, -2.16, .770, -2.16, .700, -1.72, .655, -1.30, .690, -.96, .615, -.62, .500, -.34, .520);
-    for (const [z, y, r] of [[-.70, .47, .035], [-.86, .53, .05], [-1.72, .59, .055], [-1.86, .63, .035], [-2.00, .58, .05], [-.52, .44, .024], [-2.08, .64, .03]]) soft('#1b58c9', z + r, y, z, y + r, z - r * 1.5, y + r * .5, z, y - r);
-    line('#e9eef5', .012, .30, .640, -.10, .745, -.70, .822, -1.40, .868, -2.16, .892);
-    line('#a9c8ff', .008, -.30, .690, -.90, .765, -1.50, .805, -2.16, .812);
-    for (const [z, y, len] of [[-1.05, .875, .30], [-1.40, .905, .26], [-1.70, .915, .22]]) soft('#1b58c9', z, y, z - len * .5, y + .030, z - len, y + .012, z - len * .5, y + .006);
+    // A splash thrown back from a white spearhead on the door. It tears into feathers over the tail.
+    const blue = '#1746c0', deep = '#0a1c5c', white = '#eef1f5';
+    const torn: number[] = [];
+    for (let i = 0; i < 15; i++) {
+      const k = i / 14, z = -1.20 - .50 * k, y = .902 - .335 * k, len = .20 + .17 * Math.abs(Math.sin(i * 2.4)) + .10 * k;
+      torn.push(z, y, z - len, y + len * (.20 - .16 * k) - .006, z - .050 - .03 * (i % 2), y - .010);
+    }
+    const wave: number[][] = [
+      [.33, .575, .22, .640, .125, .706], [.125, .690, .04, .703, -.035, .716, -.058, .734, -.03, .750, .05, .753, .160, .748],
+      [.160, .778, .02, .784, -.14, .802, -.28, .812, -.44, .820, -.62, .838, -.80, .876], [-.822, .834, -.92, .872, -1.04, .898, -1.20, .906], torn.slice(0, 2)];
+    for (let i = 0; i < torn.length; i += 2) wave.push(torn.slice(i, i + 2));
+    wave.push([-1.72, .560, -1.30, .570, -1.02, .566, -.86, .566, -.802, .574], [-.778, .485, -.71, .528, -.625, .578], [-.560, .492, -.47, .535, -.34, .560, -.16, .582, -.02, .590, .12, .587, .33, .575]);
+    blade(blue, deep, .004, ...wave);
+    // Loose strokes past the feathers, and slits of paint between them.
+    for (let i = 0; i < 11; i++) { const k = i / 10, z = -1.50 - .42 * k, y = .885 - .42 * k, l = .11 + .10 * ((i * 7) % 4) / 3; flat(i % 4 === 2 ? white : blue, z, y, z - l * .25, y + l * .05 + .007, z - l * 1.5, y + l * .24, z - l * .3, y + l * .03 - .003); }
+    bare(() => {
+      for (let i = 0; i < 9; i++) { const k = i / 8, z = -1.34 - .36 * k, y = .872 - .28 * k, l = .15 + .07 * (i % 3); flat('#000', z - .12, y + .020, z + l, y - .022 + .012 * k, z - .12, y + .004); }
+      line('#000', .009, -.045, .722, -.18, .738, -.34, .768, -.50, .808, -.60, .832);
+      soft('#000', -.405, .776, -.43, .797, -.50, .803, -.575, .798, -.605, .776, -.575, .753, -.50, .747, -.43, .752);
+    });
+    // The spearhead, the claw above it, and the white tips hanging below.
+    blade(white, deep, .005, [.79, .553, .66, .588, .53, .622, .375, .676], [.358, .648, .25, .672, .125, .706], [.125, .706, .22, .640, .33, .575], [.33, .575, .42, .551, .50, .541, .60, .549, .68, .560, .79, .553]);
+    blade(white, deep, .004, [.50, .697, .37, .735, .25, .770, .130, .797], [.165, .768, .120, .742], [.120, .742, .25, .727, .38, .709, .50, .697]);
+    for (const q of [[-.562, .490, -.552, .566, -.522, .536, -.478, .556, -.505, .518], [-.780, .483, -.800, .560, -.768, .532, -.728, .558, -.740, .510], [.07, .786, .01, .793, -.06, .797, -.01, .783], [-.13, .808, -.18, .815, -.24, .816, -.19, .805], [-.66, .838, -.74, .860, -.796, .872, -.74, .846]]) flat(white, ...q);
+    // Scratches across the corner of the front bumper.
+    for (let i = 0; i < 9; i++) { const y = .165 + i * .017, l = .10 + .13 * Math.abs(Math.sin(i * 1.9)); flat(blue, 1.60, y, 1.60 + l, y - .012 + i * .003, 1.60 + l * .55, y + .009, 1.60, y + .011); }
   } else if (car === 'mustang') {
     const white = '#eef0ee';
     // Two stripes along the sill.
@@ -136,11 +162,14 @@ export function signatureTop(g: Ctx, car: Signature): void {
         soft(ink, ...Array.from({ length: 10 }, (_, i) => [z + r * k * Math.cos(i * Math.PI / 5), s * (x + r * k * Math.sin(i * Math.PI / 5))]).flat());
     });
   } else if (car === 'eclipse') {
-    soft(BLACK, 1.95, -.30, 1.88, -.46, 1.66, -.60, 1.30, -.67, 1.00, -.72, .80, -.74, .80, .74, 1.00, .72, 1.30, .67, 1.66, .60, 1.88, .46, 1.95, .30, 1.985, 0);
-    // Three arrowheads pointing down the road, the front one brightest.
-    [['#aeb7c3', 1.66, .085], ['#747d89', 1.46, .070], ['#454c56', 1.28, .055]].forEach(([ink, z, w]) => both(s => {
-      const tip = z as number, wide = w as number; flat(ink as string, tip, 0, tip - wide * 1.5, 0, tip - .30 - wide, s * .46, tip - .30 + wide * .1, s * .50);
-    }));
+    // A brush mark in front of the screen: a loop round four quick letters, to be read from the front.
+    const blue = '#1746c0', from = (...p: number[]) => p.map((_, i) => i % 2 ? .01 + p[i - 1] : 1.43 - p[i + 1]);
+    const ring = (r: number, a: number, b: number, lift: number) => from(...Array.from({ length: 22 }, (_, i) => { const t = a + (b - a) * i / 21; return [(.375 + r) * Math.cos(t), (.190 + r * .8) * Math.sin(t) + lift]; }).flat());
+    line(blue, .026, ...ring(0, 2.0, 5.2, 0)); line(blue, .018, ...ring(.014, 2.3, 6.6, .004)); line(blue, .012, ...ring(-.016, 2.7, 4.6, 0)); line(blue, .015, ...ring(.022, 5.6, 7.15, .012)); line(blue, .007, ...ring(.032, 3.4, 5.9, -.004));
+    for (const [w, ...p] of [[.030, -.245, -.105, -.205, .050, -.175, .115, -.150, -.010, -.125, -.110], [.018, -.235, -.030, -.170, -.022, -.105, .000], [.030, -.070, -.145, -.050, .000, -.040, .095], [.022, -.060, .100, .005, .110, .025, .060, -.010, .015, -.055, .005],
+      [.024, .125, .095, .070, .080, .058, .000, .068, -.085, .135, -.095], [.016, .060, .005, .115, .018], [.030, .160, .110, .205, .010, .265, -.120], [.022, .275, .135, .215, .020, .140, -.115]]) line(blue, w, ...from(...p));
+    // Scratches over the back corner of the roof.
+    for (let i = 0; i < 12; i++) { const x = .22 + i * .031, z = -.16 - .05 * Math.abs(Math.sin(i * 2.1)), l = .22 + .20 * Math.abs(Math.sin(i * 1.3)); flat(i % 5 === 3 ? '#eef1f5' : blue, z + l * .35, x + .012, z, x - .010, z - l, x + .030, z - .05, x + .026); }
   } else if (car === 'mustang') {
     both(s => { flat('#eef0ee', 2.5, s * .045, 2.5, s * .275, -2.5, s * .275, -2.5, s * .045); flat('#eef0ee', 2.5, s * .300, 2.5, s * .318, -2.5, s * .318, -2.5, s * .300); });
   } else if (car === 's15') {
@@ -162,7 +191,10 @@ export function signatureWords(g: Ctx, car: Signature, at: (x: number) => number
   };
   if (car === 'supra') { ['KAZE OIL', 'TORQ9', 'HIBANA', 'ENDURA', 'APEX'].forEach((name, i) => word(name, .62 - i * .31, .285, .044, '#f3f5f7', '800 italic')); }
   else if (car === 'rx7') word('APEX', -1.80, .385, .060, BLACK);
-  else if (car === 'eclipse') { word('TORQ9', -.34, .405, .070, '#e9eef5', '900 italic', '#0d2f86'); word('KAZE OIL', .42, .335, .046, '#123a9c'); word('HIBANA', .02, .300, .046, '#123a9c'); }
+  else if (car === 'eclipse') {
+    word('HIBANA', 1.02, .765, .046, '#16306e', '800 italic'); word('TORQ9', -.690, .357, .050, '#b3231a', '900 italic'); word('APEX', .795, .400, .026, '#b3231a');
+    ['KAZE OIL', 'ENDURA', 'HIBANA', 'TORQ9', 'APEX'].forEach((name, i) => word(name, .56 - i * .235, .232, .029, i % 2 ? '#8c2a1c' : '#b3231a', '800 italic'));
+  }
   else if (car === 'mustang') { word('APEX 67', .02, .345, .062, '#17472f'); word('V8', 1.02, .62, .060, '#eef0ee', '900'); }
   else if (car === 's15') { word('SIDEWAYS', -.62, .655, .078, '#f4f5f7', '900 italic', '#0b0d14'); word('KAZE OIL', 1.72, .31, .046, '#f4f5f7'); word('TORQ9', -2.02, .48, .046, '#f4f5f7'); }
   else { word('桜吹雪', .02, .245, .070, '#fff4fa', '900'); word('ENDURA  ·  TORQ9', -.52, .245, .040, '#fff4fa'); }

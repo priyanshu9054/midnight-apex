@@ -13,17 +13,29 @@ export const PORT_FROM = 4, PORT_TO = -220;
 export function buildCircuit() {
   const pts: [number, number][] = [
     [0, -275], [0, -220], [0, -80], [0, 80], [0, 220],
-    [0, 275], [8, 305], [31, 328], [61, 336], [91, 328],
-    [114, 305], [122, 275], [122, 220], [122, 80], [122, -80],
+    // Turn off the boulevard into the river channel, then climb out through downtown.
+    [0, 260], [-12, 300], [-54, 329], [-126, 341], [-190, 365], [-222, 403],
+    [-227, 457], [-227, 550], [-227, 604], [-208, 666], [-159, 704],
+    [-101, 710], [-64, 738], [-48, 786], [-17, 814], [30, 820],
+    // Two basement floors around a long U-turn. Rise a floor on the way back.
+    [102, 820], [226, 820], [312, 820], [370, 820], [403, 811], [427, 787],
+    [436, 755], [427, 723], [403, 699], [370, 690], [285, 690],
+    [247, 681], [225, 650], [224, 603], [230, 550],
+    // Sweep onto the flyover, round the freight terminal and dive back to the docks.
+    [262, 515], [320, 505], [401, 505], [463, 487], [493, 443],
+    [483, 397], [442, 368], [382, 362], [313, 384], [259, 380],
+    [199, 340], [146, 323], [124, 290], [122, 255], [122, 220], [122, 80], [122, -80],
     [122, -220], [122, -275], [114, -305], [91, -328], [61, -336],
     [31, -328], [8, -305],
   ];
   const curve = new THREE.CatmullRomCurve3(
     pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.5,
   );
+  curve.arcLengthDivisions = pts.length * 40;
   const length = curve.getLength();
   const frames = sampleFrames(curve, Math.max(280, Math.round(length / 4)), true);
-  const boulevardEnd = distanceAtZ(frames, 266);
+  // Only the outbound street. The docks return to the same latitude.
+  const boulevardEnd = distanceAtZ(frames, 266, false, length / 2);
 
   /**
    * Half the drivable width. Each stretch ends where something solid is drawn: concrete at the

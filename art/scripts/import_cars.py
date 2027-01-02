@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import car_parts as kit
 import car_fit as fitting
+import eclipse_kit
 
 BLACK = (0.012, 0.012, 0.014)
 CARBON = dict(color=(0.016, 0.017, 0.020), rough=0.34, metal=0.35)
@@ -162,12 +163,13 @@ CARS = {
             (r'.', 'solid', TRIM),
         ]),
     # Lamps, brakes and the number plate share one texture. `pieces` names them by where and how big they are in the source.
+    # Only its roof, glass, doors and wings are used: `eclipse_kit` builds the rest.
     'eclipse': dict(
-        wheelbase=2.510, yaw=0, lods=(52000, 15000, 3600), wheel_tris=(5200, 900),
-        cabin=(-0.94, 0.92, 0.88, 0, 0.10, 0.00), plate=(0, 0.512, 2.11), driver=(0.36, 0.22, 0.34), pipes=((0.41, 2.08, 0.27), (0.41, 2.08, 0.27)),
+        wheelbase=2.510, yaw=0, lods=(20000, 17000, 3800), wheel_tris=(5200, 1000), rim=0.255, wheel=lambda rim, half: eclipse_kit.seven_spoke(tag, rim, half),
+        cabin=(-0.94, 0.92, 0.88, 0, 0.10, 0.00), seats=dict(color=(0.011, 0.042, 0.235), rough=0.9, metal=0.0), plate=(0, 0.508), driver=(0.36, 0.22, 0.34), pipes=((0.48, 2.15, 0.218), (0.48, 2.15, 0.218)),
         cut=lambda role, p, a: (role == 'solid') & (p[:, 1] > 1.82) & (p[:, 2] > 0.935),
-        parts=lambda body, yf, yr: kit.race_wing(tag, 0.72, 1.78, 1.29, 0.925, chord=0.27, legs=0.40) + kit.roof_scoop(tag, -0.16, 1.255),
-        boxes=((0.735, 0.75, -0.80, 0.86, 0.20, 0.845), (-0.75, -0.735, -0.80, 0.86, 0.20, 0.845),
+        rebuild=lambda body, seat: eclipse_kit.rebuild(tag, body, seat), lamps_at=dict(headlight=(0.58, -2.02, 0.60), tail=(0.60, 1.99, 0.81)),
+        boxes=((0.712, 0.722, -0.80, 0.84, 0.20, 0.864), (-0.722, -0.712, -0.80, 0.84, 0.20, 0.864),
                (0.58, 0.75, -0.80, 0.86, 0.19, 0.21), (-0.75, -0.58, -0.80, 0.86, 0.19, 0.21)),
         pieces=(
             (r'^WH_.*Textures', lambda lo, hi, n: 'disc' if hi[1] - lo[1] > 0.25 else 'caliper'),
@@ -602,6 +604,9 @@ def corner_normals(o):
 
 def decimate(obs, budget):
     if not obs: return
+    # Parts marked `keep` were built at the size they should be.
+    obs = [o for o in obs if not o.get('keep')]
+    if not obs: return
     for o, r in zip(obs, allocate(obs, budget)):
         if r > 0.985 or (o.get('native') and o['shaded']): continue
         panel = o['role'] == 'paint'
@@ -727,7 +732,7 @@ FIT = {
     'lykan': dict(has='tunnel shifter brake', mid=True, disc=True, caliper=(0.62, 0.012, 0.008), lip=(0.10, 0.10, 0.11), lamps=3),
     'daytona': dict(has=ALL, disc=True, caliper=(0.10, 0.10, 0.11), lip=(0.55, 0.56, 0.59)),
     's2000': dict(has='tunnel shifter cards', open=True, caliper=(0.60, 0.30, 0.02), nuts=5, lip=(0.62, 0.63, 0.66), lamps=2),
-    'eclipse': dict(has='tunnel shifter brake', nuts=5, lip=(0.50, 0.51, 0.54)),
+    'eclipse': dict(has='tunnel shifter brake', disc=True, caliper=(0.60, 0.012, 0.010), lip=(0.50, 0.51, 0.54)),
 }
 
 
@@ -886,6 +891,10 @@ def main():
     log('tyre x', {k_: (round(float(v[0]), 3), round(float(width[k_]), 3)) for k_, v in centre.items()}, 'body half', round(float(max(np.abs(coords(o)[:, 0]).max() for o in body if o['role'] == 'paint')), 3))
     log('tyre', round(float(r), 3), 'rim', round(float(rim), 3), 'half width', round(float(half), 3), 'hub reaches', round(float(max(coords(o)[:, 0].max() for o in hub)), 3))
     for o in old: bpy.data.objects.remove(o)
+    if cfg.get('wheel'):
+        for o in hub: bpy.data.objects.remove(o)
+        rim = cfg['rim']; hub = cfg['wheel'](rim, float(half))
+        for o in hub: o['keep'] = True
     if 'five_spoke' in cfg:
         for o in hub: bpy.data.objects.remove(o)
         hub = kit.five_spoke(tag, float(rim), float(half), **cfg['five_spoke'])
@@ -914,7 +923,7 @@ def main():
         sx, sy, sz, dx, dy, dz = cfg.get('cabin', (0.94, 0.94, 0.94, 0, 0.0, 0.0))
         for o in got:
             seat = 'Seats' in (o.data.materials[0].name if o.data.materials else '')
-            tag(o, 'solid', 'body', dict(weight=0.4, far=False, **(CLOTH if seat else dict(color=(0.028, 0.028, 0.032), rough=0.75, metal=0))))
+            tag(o, 'solid', 'body', dict(weight=0.4, far=False, **(cfg.get('seats', CLOTH) if seat else dict(color=(0.028, 0.028, 0.032), rough=0.75, metal=0))))
             o.data.transform(Matrix.Translation((dx, dy, dz)) @ Matrix.Diagonal((sx, sy, sz, 1)))
             # A negative width puts the wheel on the left.
             if sx < 0: o.data.flip_normals()
@@ -924,6 +933,8 @@ def main():
             weld(o); body.append(o)
     if cfg.get('cut'): body = kit.cut(body, cfg['cut'], cfg.get('slices', ()))
     if cfg.get('drop'): body = kit.drop(body, *cfg['drop'])
+    near = []
+    if cfg.get('rebuild'): body, near = cfg['rebuild'](body, cfg['driver'])
     if cfg.get('cooler'): body += intercooler(cfg['cooler'])
     if cfg.get('bulge'): body.append(bulge([o for o in body if o['role'] == 'paint'], *cfg['bulge']))
     # Bulkheads: nothing should be visible through a bumper opening but darkness.
@@ -942,7 +953,7 @@ def main():
     if cfg.get('parts'): body += cfg['parts'](body, yf_, yr_)
 
     # --- the cabin, the underside and the small things -----------------------
-    sx, sy, sz = cfg['driver']; side = wheel_side = 1 if sx > 0 else -1; fitted = []; has = extra['has'].split()
+    sx, sy, sz = cfg['driver']; side = wheel_side = 1 if sx > 0 else -1; fitted = near; has = extra['has'].split()
     fitting.upholster(body, cfg['driver'])
     body, steer, hub_at, axis, turn_r = fitting.take_wheel(body, cfg['driver'], side, extra.get('own'))
     steer += fitting.spokes(tag, steer, hub_at, axis, turn_r)
@@ -958,7 +969,7 @@ def main():
         body += [o for o in new if o['role'] == 'lens']; fitted += [o for o in new if o['role'] != 'lens']
     fitted += fitting.seals(tag, body); fitted += fitting.fuel_door(tag, body, yr_, -side, 0.80 if name != 'lykan' else 0.74)
     if name in ('s15', 'charger', 's2000', 'daytona', 'rx7'): fitted += fitting.wipers(tag, body, sy)
-    if name in ('rx7', 's15', 'eclipse', 's2000'): fitted += fitting.tow_strap(tag, body, -0.42, 0.33)
+    if name in ('rx7', 's15', 's2000'): fitted += fitting.tow_strap(tag, body, -0.42, 0.33)
     if name in ('charger', 'daytona', 'mustang', 'rx7'): fitted += fitting.bonnet_pins(tag, body, yf_ - 0.45, (0.55,))
     blades = None if cfg.get('cooler') or extra.get('mid') else fitting.fan(tag, body + fitted, front + 0.225, nose + 0.14, 0.62)
     log('fan', blades and [round(float(v), 3) for v in blades[1]])
@@ -973,7 +984,8 @@ def main():
         return (p.min(0) + p.max(0)) / 2 if len(p) else None
     for role, node, rear in (('headlight', 'headlight', False), ('taillight', 'tail', True)):
         for s, side in (('L', 1), ('R', -1)):
-            p = role_pts(role, side, rear)
+            p = role_pts(role, side, rear); x = cfg.get('lamps_at', {}).get(node)
+            if x: p = np.array((x[0] * side, x[1], x[2]))
             if p is not None: marks.append(empty(f'{node}_{s}', [float(v) for v in p]))
     allp = np.concatenate([coords(o) for o in body]); lo, hi = allp.min(0), allp.max(0)
     pipes = [coords(o) for o in body if o['exhaust']]
@@ -1033,13 +1045,17 @@ def main():
     small = lambda obs, a: [o for o in obs if area(o) > a or o['role'] in lights]
     b1 = copies(small(body, 0.004))
     for o in b1:
+        o['keep'] = False
         if o.get('native'): o['shaded'] = False; weld(o)
     w1s = copies(small(wheel, 0.003))
+    for o in w1s: o['keep'] = False
     b2 = copies(small([o for o in body if o['far']], 0.03)); w2s = []
     for o in b2:
+        o['keep'] = False
         if o.get('native'): o['shaded'] = False; weld(o)
     for q in ('FL', 'FR', 'RL', 'RR'):
         for o in copies(small(wheel, 0.02)) + [tyre(14)]:
+            o['keep'] = False
             if 'R' == q[1]: o.data.transform(Matrix.Rotation(math.pi, 4, 'Z'))
             o.data.transform(Matrix.Translation([float(v) for v in centre[q]])); w2s.append(o)
     log('fitted', sum(tris(o) for o in fitted), 'body', sum(tris(o) for o in body))

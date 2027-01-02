@@ -35,7 +35,7 @@ export function streetLife(circuit: Circuit) {
     else { put('tyre', 12.3, 0); put('toolbox', 12.2, .8, .4); put('bucket', 12.4, -.6); }
     if (!planter(p.z, side)) litter(kerb(d, side, 10.6).x, PAVE, p.z + 2, 5, 3);
   }
-  for (const side of [-1, 1]) for (let d = 14; d < length; d += between(3, 9)) { const p = kerb(d, side, between(9.15, 9.7)); if (p.x > 100 && p.z < tunnelStart + 8 && p.z > -228) continue; litter(p.x, PAVE, p.z, 1, .5); }
+  for (const side of [-1, 1]) for (let d = 14; d < length; d += between(3, 9)) { const p = kerb(d, side, between(9.15, 9.7)); if (p.z > 266 || (p.x > 100 && p.z < tunnelStart + 8 && p.z > -228)) continue; litter(p.x, PAVE, p.z, 1, .5); }
 
   // ---------------------------------------------------------------- side streets: paint on the walls, and somebody at work in front of each garage
   crossings.forEach((z, i) => {

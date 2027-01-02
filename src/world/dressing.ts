@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { JP, makeRoadPaint, makeVending, seeded } from './cityTextures';
 import { frameAt, type Circuit } from './circuit';
 import type { Spectator } from './Crowd';
+import { streetHeight } from './height';
 import { crossings } from './expressway';
 import { makeRadialGlow, mergeAll } from './roadkit';
 
@@ -13,7 +14,7 @@ export function buildDressing(circuit: Circuit): THREE.Group {
   group.name = 'dressing';
   const rng = seeded(5150);
   const { frames, boulevardEnd } = circuit;
-  const blocked = (z: number, r: number) => crossings.some(c => Math.abs(c - z) < r);
+  const blocked = (z: number, r: number) => (z > -229 && z < -144) || crossings.some(c => Math.abs(c - z) < r);
 
   // ---- drinks machines against the shop fronts
   const cabinets: THREE.BufferGeometry[] = [], pools: THREE.BufferGeometry[] = [];
@@ -45,7 +46,7 @@ export function buildDressing(circuit: Circuit): THREE.Group {
 
   // ---- lantern strings between the buildings
   const spots: THREE.Vector3[] = [], cable: number[] = [];
-  for (const z of [-184, -168, -152, -66, -50, -34, 32, 48, 64, 172, 188, 204]) {
+  for (const z of [-66, -50, -34, 32, 48, 64, 172, 188, 204]) {
     const x0 = circuitX(circuit, z), high = 8.8 + rng() * 1.2;
     let last: THREE.Vector3 | undefined;
     for (let i = 0; i <= 22; i++) {
@@ -90,7 +91,7 @@ export function buildDressing(circuit: Circuit): THREE.Group {
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 4.1), new THREE.MeshBasicMaterial({
     map: rooftopSign(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(2.2, 2.2, 2.2), fog: false,
   }));
-  sign.position.set(spawn.x - 7.2, 21.5, spawn.z + 52);
+  sign.position.set(spawn.x - 18, 19, spawn.z + 82);
   sign.rotation.set(0, Math.PI - .24, .06);
   group.add(sign);
 
@@ -190,6 +191,14 @@ export function spectators(circuit: Circuit): Spectator[] {
       const z = f.pos.z + (rng() - .5) * 4.4, x = 9.6 + rng() * 2.4;
       if (planter(z, side) && x > 9.7) continue;
       out.push({ x: f.pos.x + f.right.x * side * x, y: PAVE, z, yaw: Math.atan2(-f.right.x * side, -f.right.z * side) + (rng() - .5) * 1.3, mood: .45 });
+    }
+  }
+  // Crews behind the guardrail on the outside of the garage turn and downtown.
+  for (const [x,z] of [[-97,712],[-39,800],[280,820],[365,820],[435,755],[260,687]]) {
+    const f = frames.reduce((a,b) => (a.pos.x-x)**2+(a.pos.z-z)**2 < (b.pos.x-x)**2+(b.pos.z-z)**2 ? a : b);
+    for(let i=0;i<12;i++) {
+      const at=f.pos.clone().addScaledVector(f.right,9.45+rng()*.64).addScaledVector(f.tangent,(i-6)*.68);
+      out.push({x:at.x, z:at.z, y:streetHeight(at.x,at.z)+PAVE, yaw:Math.atan2(-f.right.x,-f.right.z)+(rng()-.5)*.68, mood:.78});
     }
   }
   return out;

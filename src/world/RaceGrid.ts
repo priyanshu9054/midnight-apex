@@ -471,25 +471,34 @@ export class RaceGrid {
     scene.add(this.crowd.group);
   }
 
-  /** `indoors` fits the gate under a ceiling and leaves out the barriers, for a track that has its own. */
-  constructor(scene: THREE.Scene, start: THREE.Vector3, yaw: number, private readonly indoors = false, roadside = false) {
+  private readonly indoors: boolean;
+  constructor(scene: THREE.Scene, start: THREE.Vector3, yaw: number, setting: 'hall' | 'roadside' | 'underpass' | 'open') {
+    const indoors = this.indoors = setting === 'hall';
     peopleLight.uDay.value = 0;
     const root = new THREE.Group();
     root.name = 'race_grid';
     root.position.copy(start);
     root.rotation.y = yaw;
     scene.add(root);
-    if (roadside) {
+    if (setting === 'roadside') {
       this.neon = new THREE.MeshBasicMaterial();
       this.lamps = [];
       this.smoke = () => {};
       root.add(this.marshal.person);
-      this.update(0,8,start,undefined,true);
+      this.update(0,8,start,undefined,0);
       return;
     }
     const metal = new Batch();
     const glow = new Batch();
-    this.lamps = indoors ? buildLowGate(root,metal,glow) : buildGate(root,metal,glow);
+    if (setting === 'underpass') {
+      // Suspended traffic signals keep the view of the freeway and skyline open.
+      for(const s of [-1,1]) {
+        metal.rod([s*11,5.1,14],[s*1.1,4.75,14],.035,0x1a1419);
+        metal.rod([s*11,5.1,14],[s*1.1,4.24,14],.023,0x151417);
+      }
+      metal.box([0,4.5,14],[2.65,.83,.42],0x151417);
+      this.lamps = startLamps(root,metal,13.73,4.5);
+    } else this.lamps = indoors ? buildLowGate(root,metal,glow) : buildGate(root,metal,glow);
     if (indoors) gridBoxes(root); else barriers(root,glow);
     this.smoke = flares(root,glow,indoors);
     metal.draw(root,new THREE.MeshStandardMaterial({
@@ -502,7 +511,7 @@ export class RaceGrid {
   }
 
   /** `show` is what the player is doing, for the people who came to see it. */
-  update(dt: number, countdown: number, eye: THREE.Vector3, show?: Show, duel = false) {
+  update(dt: number, countdown: number, eye: THREE.Vector3, show?: Show, starterX = 2.55) {
     this.clock += dt;
     const time = this.clock;
     // The noise builds with the lights and settles once the field has gone.
@@ -517,7 +526,7 @@ export class RaceGrid {
     const retreat = THREE.MathUtils.smoothstep(-countdown,0,.53);
     const exit = THREE.MathUtils.smoothstep(-countdown,.12,.48);
     this.marshal.person.visible = exit < 1;
-    this.marshal.person.position.set(duel ? 0 : 2.55,.022+.043*Math.abs(Math.sin(exit*8)),6-retreat*1.5);
+    this.marshal.person.position.set(starterX,.022+.043*Math.abs(Math.sin(exit*8)),6-retreat*1.5);
     this.marshal.person.rotation.y = exit * -Math.PI/2;
     this.marshal.wave(time,dt,countdown > 3 ? .8 : 0,1-exit);
     this.smoke(time,countdown,this.strength);

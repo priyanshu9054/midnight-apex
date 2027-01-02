@@ -3,6 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import type { RendererCore } from '../core/Renderer';
 import { CarEffects } from '../car/CarEffects';
 import { dimHeadlights, type CarModel } from '../car/CarModel';
+import { NEON } from '../car/garage';
 import { roadGrit } from './roadkit';
 import { damp } from '../util/math';
 
@@ -279,7 +280,7 @@ export class GarageRoom {
     model.setWheel(2, 0, .9, 0); model.setWheel(3, 0, .2, 0);
     this.to.copy(model.paint.color);
     if (old && !fresh) { this.from.copy(old.model.paint.color); model.paint.color.copy(this.from); this.tint = 0; } else this.tint = 1;
-    this.car = { model, effects: new CarEffects(model, 0x00a8ff, 0, 1.5) };
+    this.car = { model, effects: new CarEffects(model, NEON[model.template.id] ?? 0x00a8ff, 0, 1.5) };
     this.stand.add(model.group);
     if (old && fresh && !this.calm) { this.dim = .12; this.drop = .05; this.dropSpeed = 0; }
   }

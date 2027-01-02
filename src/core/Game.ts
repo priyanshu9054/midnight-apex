@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RendererCore, type QualityPreset } from './Renderer';
+import { RendererCore, PRESETS, type QualityPreset } from './Renderer';
 import type { HazeLamp } from './DepthFx';
 import { Race, READY } from './Race';
 import { TrafficFleet } from '../world/TrafficFleet';
@@ -14,11 +14,11 @@ import { recallDrivers } from './grid';
 import { lineup, type Racer } from './roster';
 import { bondWith, keepStanding, opening, recallStanding, settle, type Report, type Words } from './standing';
 import { clipOf } from './talk';
-import { eyesOf } from '../car/garage';
+import { eyesOf, NEON } from '../car/garage';
 import type { CarId, CarLook } from '../car/CarModel';
 import { RaceGrid } from '../world/RaceGrid';
 import { spectators } from '../world/dressing';
-import { gentleHeight, gentlePitch, standAt, streetHeight, streetPitch, streetRoll } from '../world/height';
+import { CROSS_TOWN_Z, gentleHeight, gentlePitch, standAt, streetHeight, streetPitch, streetRoll } from '../world/height';
 import { Input } from './Input';
 import { CarPhysics, MIDDLE, type CarSnapshot } from '../car/CarPhysics';
 import { CarVisual } from '../car/CarVisual';
@@ -151,7 +151,7 @@ export class Game {
     this.core = container instanceof RendererCore ? container : new RendererCore(container);
     this.physics = new CarPhysics(SPECS[mine.car]);
     this.field = lineup(mine.car, driver, Math.random, this.level, this.standing.wants?.name, recallDrivers());
-    this.glows = this.field.map((r,i) => new THREE.Color(i ? r.underglow ?? 0 : 0x1a52ff));
+    this.glows = this.field.map((r,i) => new THREE.Color(i ? r.underglow ?? 0 : NEON[mine.car] ?? 0x1a52ff));
     this.hud = new HUD(SPECS[mine.car]);
     this.input = new Input();
     this.camera = new ChaseCamera(this.core.camera);
@@ -159,6 +159,8 @@ export class Game {
     this.tuner = new TuningPanel();
     this.hud.playing(this.audio);
     this.audio.onNote = text => this.hud.note(text);
+    this.hud.setQuality(this.core.quality);
+    this.hud.onQuality = () => this.cycleQuality();
     this.hud.onWeather = () => this.changeWeather();
   }
 
@@ -197,7 +199,8 @@ export class Game {
     if (venue) {
       this.race = new Race(venue.circuit, this.physics, this.field, this.level.busy);
       const start = new THREE.Vector3(venue.spawn.x,0,venue.spawn.z);
-      this.grid = new RaceGrid(this.scene,start,venue.spawn.yaw,!!arena,!!special);
+      this.grid = new RaceGrid(this.scene, start, venue.spawn.yaw,
+        arena ? 'hall' : special ? 'roadside' : district ? 'underpass' : 'open');
       this.cars = this.race.drivers.map(d => d.car);
       if (!district) { standAt(0); Mix.gather(venue.spawn.x,venue.spawn.z,venue.spawn.yaw); }
       onProgress?.('Calling the crew');
@@ -223,7 +226,7 @@ export class Game {
       if (this.race.traffic) await TrafficFleet.create(this.race.traffic.cars).then(fleet => { this.fleet = fleet; this.scene.add(fleet.group); })
         // Cars nobody can see are no fun to run into: without them there is no such event.
         .catch(error => { console.warn('[traffic] unavailable', error); this.race!.traffic = undefined; });
-      await Promise.all([crowd, pass?.load(), (district ?? arena)?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error)),
+      await Promise.all([crowd, pass?.load(), port?.load().catch(error => console.warn('[port parking] unavailable', error)), (district ?? arena)?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error)),
         arena?.loadHall().catch(error => console.error('[garage] could not be loaded', error)),
         (district ?? arena)?.loadClutter().catch(error => console.warn('[props] could not be loaded', error))]);
     }
@@ -231,8 +234,18 @@ export class Game {
       const { curve } = (district ?? arena)!.circuit;
       this.weather = new NightWeather(this.core.renderer, this.scene, this.env, this.track.group, [...curve.getSpacedPoints(160), ...arena?.circuit.branch.points ?? []]);
     }
-    this.chart = arena?.chart ?? special?.chart ?? (district ? { places: [{ name: 'Boulevard', x: 0, z: 0 }, { name: 'Port road', x: 122, z: 0 }] } : undefined);
+    this.chart = arena?.chart ?? special?.chart ?? (district ? {
+      elevation: streetHeight,
+      places: [
+        { name: 'Boulevard', x: 0, z: 52 }, { name: 'Underpass', x: 0, z: CROSS_TOWN_Z },
+        { name: 'River tunnel', x: -227, z: 505 }, { name: 'Downtown', x: -60, z: 765 },
+        { name: 'B2 Parking', x: 328, z: 820 }, { name: 'B1 Exit', x: 225, z: 635 },
+        { name: 'Freight flyover', x: 438, z: 476 }, { name: 'Docks', x: 122, z: 211 },
+        { name: 'Port tunnel', x: 122, z: -50 }, { name: 'Viaduct', x: 122, z: CROSS_TOWN_Z },
+      ],
+    } : undefined);
     this.particles = new Particles(this.scene);
+    this.particles.strip = !!port;
     this.beams = [this.car.group, ...this.opponents].map(() => ({ at: new THREE.Vector3(), aim: new THREE.Vector3(), color: new THREE.Color(.80, .90, 1), cone: .93, power: 1.1 }));
     if (venue) this.core.haze.lamps.push(...(district ?? arena)?.haze ?? [], ...this.beams);
     this.physics.snapshot(this.prev);
@@ -246,7 +259,7 @@ export class Game {
       this.reflections = new Reflections(this.core.renderer, this.scene);
       const cars = [this.car.group, ...this.opponents.map(o => o.visual.group)];
       this.track.updateStreet?.(this.car.root.position, false);
-      this.reflections.bake([[0,-205],[0,-40],[0,160],[61,330],[122,150],[122,-150],[61,-330]]
+      this.reflections.bake([[0,-205],[0,-40],[0,160],[-227,514],[-57,767],[300,820],[266,690],[420,500],[122,150],[122,-150],[61,-330]]
         .map(([x,z]) => new THREE.Vector3(x,1.6+streetHeight(x,z),z)), cars);
       this.core.onQuality = q => {
         this.reflections!.enabled = q.probe;
@@ -367,6 +380,16 @@ export class Game {
 
   setQuality(preset: QualityPreset): void {
     this.core.setQuality(preset);
+    this.hud.setQuality(preset);
+  }
+
+  private cycleQuality(): void {
+    const next = PRESETS[(PRESETS.indexOf(this.core.quality) + 1) % PRESETS.length];
+    this.setQuality(next);
+    const url = new URL(location.href);
+    url.searchParams.set('quality', next);
+    history.replaceState(history.state, '', url);
+    this.hud.note('Graphics · ' + next.toUpperCase());
   }
 
   private frame = (now: number) => {
@@ -438,7 +461,8 @@ export class Game {
     });
 
     if (this.race) {
-      this.grid!.update(dt,this.race.countdown,this.core.camera.position,this.show(),this.race.duel || !!this.port || !!this.pass);
+      const starterX = this.race.drag ? 4.4 : this.race.duel || this.port || this.pass ? 0 : 2.55;
+      this.grid!.update(dt,this.race.countdown,this.core.camera.position,this.show(),starterX);
       this.sprintFinish!.visible = !this.port && this.race.mode === 'sprint';
       standCar(this.car.root,this.blend);
       this.opponents.forEach((rival,i) => {
@@ -485,7 +509,7 @@ export class Game {
       const outside = !!this.race && ((this.race.countdown > 3 && this.race.countdown < READY) || this.finishTime > 1.6);
       this.car.hero?.setInside(this.camera.mode === 'cockpit' && !outside);
       if (this.race && this.race.countdown > 3 && this.race.countdown < READY) {
-        this.camera.introduction(this.blend,(READY-this.race.countdown)/(READY-3),this.race.duel);
+        this.camera.introduction(this.blend,(READY-this.race.countdown)/(READY-3),this.race.duel,this.scene_name,this.port?.circuit.crossing.at);
       } else if (this.physics.wrecked) this.camera.watch(dt,this.blend,this.finishTime);
       else if (this.finishTime > 1.6) this.camera.celebrate(dt,this.blend,this.finishTime);
       else this.camera.update(dt,this.blend,{
@@ -534,7 +558,7 @@ export class Game {
     });
     this.audio.update(realDt,{
       car: this.physics, race: this.race, events, camera: this.core.camera,
-      crowdCenters: this.pass?.crowdCenters,
+      crowdCenters: this.pass?.crowdCenters ?? this.port?.crowdCenters,
       paused: this.paused, hidden: document.hidden, cabin: this.camera.mode === 'cockpit',
       enclosed: this.arena?.enclosed(this.physics.x,this.physics.z) ?? (this.island || this.pass || this.port ? 0 : undefined),
       splash: this.paused ? 0 : this.splash, shatter: this.shatter,
@@ -608,6 +632,7 @@ export class Game {
   }
 
   private handleActions(): void {
+    if (this.input.consume('quality')) this.cycleQuality();
     if (this.input.consume('camera')) this.camera.toggle();
     if (this.input.consume('start')) this.race?.start();
     if (this.input.consume('manual')) this.physics.manual = !this.physics.manual;

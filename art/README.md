@@ -16,6 +16,7 @@ art/
     build_garage.py  the underground garage of Harbor Eight, with its light and concrete
     build_clutter.py the 42 things people leave about, one mesh each
     import_cars.py, car_parts.py, car_fit.py  the race cars
+    eclipse_kit.py   the Eclipse's bumpers, lamps, wing, wheels and cage
     import_people.py, peoplelib.py, people_skins.py  spectators, starter and drivers
     import_trees.py  the island's trees
     carlib.py        profile maths, lofting, booleans, Blender plumbing

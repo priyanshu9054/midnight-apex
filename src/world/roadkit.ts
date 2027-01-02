@@ -393,13 +393,16 @@ export function wetRoad(road: THREE.BufferGeometry) {
           if (uSoak * near > .01 && !sheltered(world)) uv += rings(world.xz) * uSoak * near * mix(.022, .050, pool);
           // Rough wet stone stretches a light towards you, so blur mostly up and down the screen.
           float streak = mix(.16, .022, pool) * (.55 + .45 * smoothstep(3., 30., away));
-          float jitter = hash(gl_FragCoord.xy);
+          // Sample close to the mirror image more often. Pair opposite taps to
+          // keep the centre of a distant light steady over rough ground.
+          float jitter = .18 + .64 * hash(gl_FragCoord.xy);
           vec3 reflection = vec3(0.);
           float total = 0.;
           for (int i = 0; i < 8; i++) {
-            float t = (float(i) + jitter) / 8. * 2. - 1.;
-            float w = exp(-t * t * 2.6);
-            vec2 at = uv + vec2(t * .010 * sin(float(i) * 2.4), t) * streak;
+            float offset = (floor(float(i) * .5) + jitter) * .25;
+            float t = offset * offset * (i % 2 == 0 ? 1. : -1.);
+            float w = (.48 + offset) * exp(-t * t * 2.6);
+            vec2 at = uv + vec2(t * .034 * sin(float(i) * 2.4), t) * streak;
             reflection += min(texture2D(tDiffuse, at).rgb, vec3(4.5)) * w;
             total += w;
           }

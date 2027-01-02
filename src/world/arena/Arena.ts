@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CarPhysics } from '../../car/CarPhysics';
 import type { Spectator } from '../Crowd';
+import { freeway } from '../freeway';
 import { modelFleet, type ParkingSpot } from '../parked';
 import { hanging } from '../../core/DepthFx';
 import { Kit, Lamps, NIGHT } from './kit';
@@ -64,6 +65,10 @@ export function buildArena() {
   group.updateMatrixWorld(true);
   group.traverse(o => { if (o !== road.wet.mirror && !(o as THREE.Light).isLight && o.parent?.name !== 'near_lights') o.matrixAutoUpdate = false; });
 
+  const flyover = freeway(false);
+  flyover.group.position.set(-98,0,77.151);
+  flyover.group.rotation.y = Math.PI/2;
+  group.add(flyover.group);
   let fleet: Awaited<ReturnType<typeof modelFleet>> | undefined, hall: Hall | undefined, things: ClutterMesh | undefined;
   return {
     group, circuit, collision: circuit.collision, spawn: circuit.spawn, length: circuit.length, people,
@@ -94,7 +99,7 @@ export function buildArena() {
     /** How closed in a place is, 0 under the sky to 1 in the middle of the garage. For the echo. */
     enclosed(x: number, z: number): number {
       const shed = THREE.MathUtils.clamp((shedHalf + 3 - Math.hypot(x - shedAt.pos.x, z - shedAt.pos.z)) / 8, 0, 1);
-      return Math.max(indoors(x, z, 16), shed * .85);
+      return Math.max(indoors(x, z, 16), shed * .85, Math.abs(x+98)<10 && Math.abs(z-77)<12 ? .72 : 0);
     },
     setMirror(width: number): void { if (width > 0) road.wet.mirror.getRenderTarget().setSize(width, Math.round(width * .5625)); },
     updateStreet(position: THREE.Vector3, reflections: boolean): void {
@@ -105,6 +110,7 @@ export function buildArena() {
     },
     update(dt: number, racers: readonly CarPhysics[], eye: THREE.Vector3): void {
       water.time.value += dt;
+      flyover.update(dt);
       hall?.update(racers[0], 60, dt);
       things?.update(dt, eye);
       drips.update(dt);

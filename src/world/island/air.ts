@@ -189,10 +189,10 @@ export class Air {
   private readonly aim = new THREE.Vector3();
   day = 0;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, first: number) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, first: number, private readonly days = DAYS) {
     this.day = first;
-    this.now = cloneDay(DAYS[first]);
-    this.from = cloneDay(DAYS[first]);
+    this.now = cloneDay(this.days[first]);
+    this.from = cloneDay(this.days[first]);
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(3600, 40, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
@@ -217,7 +217,7 @@ export class Air {
     renderer.toneMapping = THREE.NoToneMapping;
     const u = this.sky.material.uniforms;
     u.uLow.value = 1;
-    this.maps = DAYS.map(day => {
+    this.maps = this.days.map(day => {
       Object.assign(this.now, cloneDay(day), { top: this.now.top.copy(day.top), middle: this.now.middle.copy(day.middle), horizon: this.now.horizon.copy(day.horizon), cloudLit: this.now.cloudLit.copy(day.cloudLit), cloudShade: this.now.cloudShade.copy(day.cloudShade) });
       this.publish();
       u.uDisc.value = 0;
@@ -237,14 +237,14 @@ export class Air {
     this.set(first, true);
   }
 
-  get name(): string { return DAYS[this.day].name; }
+  get name(): string { return this.days[this.day].name; }
   get current(): Readonly<Day> { return this.now; }
 
   set(day: number, atOnce = false): void {
     mixDays(this.from, this.now, this.now, 0);
     this.day = day;
     this.blend = atOnce ? 1 : 0;
-    mixDays(this.now, this.from, DAYS[day], this.blend);
+    mixDays(this.now, this.from, this.days[day], this.blend);
     this.scene.environment = this.maps[day];
     this.publish();
   }
@@ -273,7 +273,7 @@ export class Air {
     if (this.blend < 1) {
       this.blend = Math.min(1, this.blend + dt / 2.4);
       const t = this.blend;
-      mixDays(this.now, this.from, DAYS[this.day], t * t * (3 - 2 * t));
+      mixDays(this.now, this.from, this.days[this.day], t * t * (3 - 2 * t));
       this.publish();
     }
     this.sky.position.copy(camera.position);

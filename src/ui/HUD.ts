@@ -334,6 +334,7 @@ export class HUD {
 
   private readonly dial: Dial;
   /** The weather button was pressed. */
+  onQuality?: () => void;
   onWeather?: () => void;
   /** The whole track, over the race. */
   readonly chart = new Chart();
@@ -404,7 +405,7 @@ export class HUD {
           <h2>Paused</h2>
           <div class="keys">${controls}
             <span><kbd>M</kbd> Transmission</span><span><kbd>Q / E</kbd> Shift down / up</span>
-            <span class="race-only multi-event"><kbd>B</kbd> Switch event &amp; restart</span><button class="race-only" id="hud-plan" type="button" tabindex="-1"><kbd>Tab</kbd> Full map</button><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="race-only multi-event"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
+            <span class="race-only multi-event"><kbd>B</kbd> Switch event &amp; restart</span><button class="race-only" id="hud-plan" type="button" tabindex="-1"><kbd>Tab</kbd> Full map</button><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="race-only multi-event"><kbd>T</kbd> Weather</span><button id="hud-quality" type="button" tabindex="-1"><kbd>P</kbd> Graphics · <span id="hud-preset"></span></button><span><kbd>&#96;</kbd> Tuning</span>
             <p class="how">To drift: steer, tap <kbd>Space</kbd> and stay on the gas. Steer in for more angle, steer out for less, and keep the arrow in the green.</p>
             <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, BedoyaCamilo, Nick Broad, shindedhirendra780, Emmanual Robinson Jr., mk2design; trees by LOLIPOP and LoneFennec, all CC BY 4.0. People from Microsoft Rocketbox, MIT, &copy; 2020 Microsoft</p>
             <p class="credits">Voices by Trenton Butt, overdosemp3, PowerPinch, Mathcat and JustRenVO (Bark Bites); Ian Lampert, Alex Brodie, Sean Lenhart, Karen Cenon and Meghan Christian (Super Dialogue Audio Pack by Dillon Becker), all CC BY 4.0; VoiceBosch (Banter Man), CC BY-SA 4.0; Marti Topmade; Dan Bosley. Cut, joined and levelled.</p>
@@ -423,6 +424,9 @@ export class HUD {
       button.addEventListener('pointerdown', e => e.preventDefault());
       button.addEventListener('click', () => this.chart.toggle(true));
     }
+    const quality = this.get('quality');
+    quality.addEventListener('pointerdown', e => e.preventDefault());
+    quality.addEventListener('click', () => this.onQuality?.());
     const weather = this.get('weather');
     weather.addEventListener('pointerdown', e => e.preventDefault());
     weather.addEventListener('click', () => this.onWeather?.());
@@ -521,6 +525,10 @@ export class HUD {
   playing(audio: MotorAudio): void { new SongBar(audio, this.root, true); }
 
   /** A line above the map: a setting that changed. */
+  setQuality(name: string): void {
+    this.get('preset').textContent = name[0].toUpperCase() + name.slice(1);
+  }
+
   note(text: string) {
     const line = this.get('note');
     line.textContent = text;

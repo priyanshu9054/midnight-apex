@@ -136,7 +136,7 @@ interface PaintUniforms {
   /** Colour of the bonnet stripes, and 1 if the car has them. */
   uStripe: { value: THREE.Vector4 };
   uSpan: { value: number };
-  /** 1 if the graphics sheet also covers the car from above. */
+  /** 1 if the graphics sheet also covers the car from above, 2 if the car has no painted mirrors to keep clear of it. */
   uOver: { value: number };
 }
 
@@ -261,9 +261,9 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
         if (q < 1.06 && vLocal.z < -1.5) {
           float turn = atan(vLocal.y - ${y.toFixed(4)}, abs(vLocal.x) - ${x.toFixed(4)});
           float beads = .72 + .28 * smoothstep(-.5, .5, sin(turn * 34.));
-          float band = exp(-pow((q - .74) / .165, 2.)) * beads;
-          float core = exp(-pow((q - .74) / .085, 2.)) * beads;
-          float eye = exp(-pow((q - .30) / .085, 2.));
+          float band = exp(-pow(abs(q - .74) / .165, 2.)) * beads;
+          float core = exp(-pow(abs(q - .74) / .085, 2.)) * beads;
+          float eye = exp(-pow(abs(q - .30) / .085, 2.));
           lampTint = mix(vec3(1., .012, .006), vec3(1., .30, .13), max(core, eye * .5));
           lampLevel = .03 + band * 1.1 + core * 1.35 + eye * .42;
           diffuseColor.rgb *= .35;
@@ -290,8 +290,8 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
           vec4 beside = texture2D(uLivery, vec2(decalUv.x, (1. + 2. * decalUv.y) / 3.));
           above.a *= 1. - smoothstep(.45, .65, -side.z);
           decal = mix(above, beside, flank);
-          // Door mirrors and the ends of a wing stay in the body colour.
-          if ((abs(vLocal.x) > .775 && vLocal.y > .74 && vLocal.z > -.12 && vLocal.z < .62) || (abs(vLocal.x) > .33 && vLocal.y > .93 && vLocal.z < -1.6)) decal.a = 0.;
+          // Door mirrors and the ends of a wing stay in the body colour. At 2 the mirrors are not painted at all.
+          if ((uOver < 1.5 && abs(vLocal.x) > .775 && vLocal.y > .74 && vLocal.z > -.12 && vLocal.z < .62) || (abs(vLocal.x) > .33 && vLocal.y > .93 && vLocal.z < -1.6)) decal.a = 0.;
         } else {
           decal = texture2D(uLivery, decalUv);
           // The blades are drawn with a soft edge, which is cut here to a clean line at any distance.
@@ -355,7 +355,7 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
           vec3 seen = textureCube(uProbe, vec3(-bounce.x, bounce.yz)).rgb;
           clearcoatSpecularIndirect = mix(clearcoatSpecularIndirect, seen * fresnel, uProbeMix);
           // Overhead lamps are too small for the live probe, so lay their highlights on by hand.
-          float overhead = exp(-pow((bounce.y - .43) / .035, 2.)) + .55 * exp(-pow((bounce.y - .66) / .05, 2.));
+          float overhead = exp(-pow(abs(bounce.y - .43) / .035, 2.)) + .55 * exp(-pow(abs(bounce.y - .66) / .05, 2.));
           float broken = .35 + .65 * smoothstep(-.3, .4, sin(bounce.x * 9. + bounce.z * 3.));
           clearcoatSpecularIndirect += mix(vec3(1., .78, .56), vec3(.62, .78, 1.), smoothstep(-.3, .5, bounce.x)) * overhead * broken * (.075 + .8 * fresnel);
           vec3 base = textureCube(uProbe, vec3(-bounce.x, bounce.yz), 3.2).rgb;
@@ -372,7 +372,7 @@ function patch<T extends THREE.MeshStandardMaterial>(material: T, options: Patch
       ${paint ? `// Candy paint: the colour deepens face-on and flares where a panel turns away.
       float turned = 1. - saturate(dot(geometryNormal, geometryViewDir));
       reflectedLight.indirectSpecular += (material.diffuseColor + material.specularColor) * (1. - decal.a)
-        * (pow(turned, 2.6) * .30 + .30 * exp(-pow((inverseTransformDirection(geometryNormal, viewMatrix).y - .42) / .16, 2.)));
+        * (pow(turned, 2.6) * .30 + .30 * exp(-pow(abs(inverseTransformDirection(geometryNormal, viewMatrix).y - .42) / .16, 2.)));
       reflectedLight.indirectDiffuse *= 1. - .08 * (1. - decal.a);
       reflectedLight.indirectDiffuse += badge.rgb * badge.a * tail * .035;` : ''}
       reflectedLight.indirectDiffuse *= occlusion;
@@ -548,7 +548,7 @@ export class CarModel {
     this.paint = patch(new THREE.MeshPhysicalMaterial({
       color: look.paint, metalness: .28 + .58 * flake, roughness: .29, clearcoat: 1, clearcoatRoughness: .035, envMapIntensity: 1.35,
     }), { wear: this.damage.uniforms, paint: { uLivery: { value: look.livery ? makeLivery(look.livery, look.paint) : blank }, uFlake: { value: flake }, uBadge: { value: makeBadge(template.id) ?? blank },
-      uStripe: { value: look.livery === 'slash' ? stripeColour(look.paint) : new THREE.Vector4(0, 0, 0, 0) }, uSpan: { value: isSignature(look.livery) ? 4.8 : SPAN[template.id] ?? 4.8 }, uOver: { value: +isSignature(look.livery) } } });
+      uStripe: { value: look.livery === 'slash' ? stripeColour(look.paint) : new THREE.Vector4(0, 0, 0, 0) }, uSpan: { value: isSignature(look.livery) ? 4.8 : SPAN[template.id] ?? 4.8 }, uOver: { value: !isSignature(look.livery) ? 0 : template.id === 'eclipse' ? 2 : 1 } } });
     this.taillight = patch(new THREE.MeshStandardMaterial({
       vertexColors: true, emissive: 0xffffff, emissiveIntensity: 2, roughness: .16, side: THREE.DoubleSide,
     }), { glow: true, rings: RINGS[template.id], wear: this.damage.uniforms });

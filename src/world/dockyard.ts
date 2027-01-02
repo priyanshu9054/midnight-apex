@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CROSS_TOWN_Z } from './height';
 import { mergeAll, type Frame } from './roadkit';
 
 /**
@@ -51,6 +52,8 @@ export function buildContainerYard(
       const rows = 1 + Math.floor(rng() * 4);
       for (let r = 0; r < rows; r++) {
         const depth = setback + 3.2 + r * (spec.w + 0.5);
+        const sx = frame.pos.x + frame.right.x * depth * side;
+        if ((sx > 131 && sx < 145 && frame.pos.z < 12 && frame.pos.z > -230) || Math.abs(frame.pos.z - CROSS_TOWN_Z)<17) continue;
         const stack = 1 + Math.floor(rng() * 3);
         const jitter = (rng() - 0.5) * 1.2;
         for (let k = 0; k < stack; k++) {
@@ -238,6 +241,7 @@ export function buildFloodMasts(
     const h = 17 + rng() * 5;
     const bx = f.pos.x + f.right.x * (setback + 1.5) * side;
     const bz = f.pos.z + f.right.z * (setback + 1.5) * side;
+    if ((bx>132 && bz<7 && bz>-227) || Math.abs(bz - CROSS_TOWN_Z)<11) continue;
     const yaw = Math.atan2(f.tangent.x, f.tangent.z);
 
     const mast = new THREE.CylinderGeometry(0.17, 0.34, h, 8);

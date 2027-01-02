@@ -83,8 +83,8 @@ export function parkedFleet(spots: ParkingSpot[], wagon: boolean) {
       }
     }
   }
-  const matrices = spots.map(({ x, z, yaw }) =>
-    new THREE.Matrix4().makeRotationY(yaw).setPosition(x,0,z));
+  const matrices = spots.map(({ x, z, yaw, pose }) =>
+    pose ?? new THREE.Matrix4().makeRotationY(yaw).setPosition(x,0,z));
   function batch(parts: THREE.BufferGeometry[], material: THREE.Material) {
     const mesh = new THREE.InstancedMesh(mergeAll(parts)!,material,spots.length);
     matrices.forEach((matrix,i) => mesh.setMatrixAt(i,matrix));

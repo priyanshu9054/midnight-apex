@@ -39,6 +39,9 @@ export const SEATS: Record<CarId, { driver: Spot; hood: Spot; bumper: Spot }> = 
   eclipse: { driver: [.36, .34, -.22], hood: [0, 1.08, 1.04], bumper: [0, .50, 2.26] },
 };
 
+/** Cars with neon of their own under them. The rest glow blue when the player drives them. */
+export const NEON: Partial<Record<CarId, number>> = { eclipse: 0x39ff14 };
+
 /** The onboard cameras of one car. */
 export function eyesOf(id: CarId): Record<'hood' | 'bumper' | 'cockpit', Spot> {
   const { driver: [x, y, z], hood, bumper } = SEATS[id];

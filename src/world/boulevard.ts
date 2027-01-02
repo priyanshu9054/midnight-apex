@@ -21,12 +21,12 @@ export function boulevard(frames: Frame[], end: number) {
     w: number, h: number, d: number) {
     parts.push(new THREE.BoxGeometry(w,h,d).translate(x,y,z));
   }
-  function palm(x: number, z: number, height: number) {
-    box(metal,x,.465,z,1.64,.62,3.9);
-    box(amber,x,.735,z,1.67,.037,3.94);
-    box(metal,x,.8,z,1.69,.08,3.96);
+  function palm(x: number, z: number, height: number, base=0) {
+    box(metal,x,base+.465,z,1.64,.62,3.9);
+    box(amber,x,base+.735,z,1.67,.037,3.94);
+    box(metal,x,base+.8,z,1.69,.08,3.96);
     for (let i = 0; i < 16; i++) {
-      foliage.push(shrub(x + (i%2 ? .35 : -.35),.93,z + Math.floor(i/2)*.46 - 1.6, .6 + .45*Math.sin(4*i)**2, roll));
+      foliage.push(shrub(x + (i%2 ? .35 : -.35),base+.93,z + Math.floor(i/2)*.46 - 1.6, .6 + .45*Math.sin(4*i)**2, roll));
     }
     const trunk = new THREE.CylinderGeometry(.14,.245,height,10,16);
     const colors = [];
@@ -37,7 +37,7 @@ export function boulevard(frames: Frame[], end: number) {
       colors.push(lit,lit*.29,lit*.043);
     }
     trunk.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-    bark.push(trunk.translate(x,height/2+.82,z));
+    bark.push(trunk.translate(x,base+height/2+.82,z));
     for (let i = 0; i < 13; i++) {
       const blade = new THREE.PlaneGeometry(1.07,3.6,2,9);
       const positions = blade.attributes.position;
@@ -51,14 +51,14 @@ export function boulevard(frames: Frame[], end: number) {
       const colors = new Float32Array(positions.count*3);
       for (let v = 0; v < positions.count; v++) tint.toArray(colors,v*3);
       blade.setAttribute('color',new THREE.BufferAttribute(colors,3));
-      blade.rotateY(i*2.4).translate(x,height+.82,z);
+      blade.rotateY(i*2.4).translate(x,base+height+.82,z);
       leaves.push(blade);
     }
-    lightPools.push(new THREE.PlaneGeometry(4,6).rotateX(-Math.PI/2).translate(x,.17,z));
+    lightPools.push(new THREE.PlaneGeometry(4,6).rotateX(-Math.PI/2).translate(x,base+.17,z));
   }
 
   // Everything here stands on the pavement of the straight: clear of the bends and the side streets.
-  const free = (z: number, reach: number) => Math.abs(z) < 244 - reach && !crossings.some(c => Math.abs(c-z) < 5.6+reach);
+  const free = (z: number, reach: number) => (z < -228 || z > -142) && Math.abs(z) < 244 - reach && !crossings.some(c => Math.abs(c-z) < 5.6+reach);
   for (const side of [-1,1]) {
     let index = 0;
     for (let d = 17 + (side < 0 ? 9 : 0); d < end-15; d += 24) {
@@ -84,6 +84,10 @@ export function boulevard(frames: Frame[], end: number) {
         box(metal,x,.86,z+6+offset,.09,.68,.08);
       }
     }
+  }
+  for (const s of [-1,1]) {
+    for (const z of [-206,-195,-187]) palm(s*12.5,z,4.9+1.9*Math.sin(z*s),7.84);
+    for (const z of [-161,-154]) palm(s*12.5,z,7.6+1.6*Math.sin(z*s),5.62);
   }
   for (const z of [-122,105]) {
     box(metal,0,7.7,z,27,.47,3.6);

@@ -19,8 +19,8 @@ export interface Track {
 /** Every track on the start screen, in order. `id` is also the ?scene= value that opens it. */
 export const TRACKS: Track[] = [
   {
-    id: 'street', title: 'Bayside', local: '湾岸', mood: 'Wet streets, midnight',
-    facts: ['1.5 km lap', 'Circuit, sprint or traffic', 'Up to 8 drivers'], picture: 'tracks/bayside.jpg', focus: 38,
+    id: 'street', title: 'Bayside', local: '湾岸', mood: 'River tunnel, underground parking and freeway',
+    facts: ['3.7 km lap', 'Circuit, sprint or traffic', 'Up to 8 drivers'], picture: 'tracks/bayside.jpg', focus: 38,
     outlook: { picture: 'tracks/bayside-view.jpg', light: 0xc06bff, level: .9, picture_level: 1.6 },
   },
   {

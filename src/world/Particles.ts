@@ -32,6 +32,7 @@ export class Particles {
   budget: number;
   /** How wet the road is, 0 to 1, and how brightly smoke, dust and spray are lit. */
   wet = 1;
+  strip = false;
   readonly light = new THREE.Color(1, 1, 1);
 
   private readonly marks: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -220,6 +221,13 @@ export class Particles {
           this.mark(t, x, z, dx, dz, far, .125 + .085 * across, smoothstep(.05, lerp(.55, .30, across), rub) * (1 - .06 * across), tarmac, own);
         }
       } else this.lift(t);
+      // Fresh rubber hangs in the sun behind a hard launch on the dry strip.
+      if (this.strip && i >= 2 && car.z < 23 && car.z > -18 && Math.abs(car.x)<11 &&
+          car.onThrottle > .75 && car.speed > .7 && car.speed < 15 && Math.random() < 19 * dt) {
+        const strength = 1 - smoothstep(6,15,car.speed);
+        this.spawn(SMOKE,x,h+.17,z,Math.sign(lx)*(.45+Math.random()),.45+Math.random()*.68,-.6+Math.random(),
+          .69+Math.random()*.4,1.28+Math.random()*.55,.86,.78,.69,strength*.31);
+      }
       // ---- smoke
       if (slip > .22) {
         owed += slip * dt * (i < 2 ? 16 : 34);

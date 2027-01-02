@@ -5,7 +5,8 @@ import { PostFx } from './PostFx';
 import { Pace } from './Pace';
 import { drawPasses } from './passes';
 
-export type QualityPreset = 'low' | 'medium' | 'high';
+export const PRESETS = ['low', 'medium', 'high', 'ultra'] as const;
+export type QualityPreset = typeof PRESETS[number];
 
 export interface QualitySettings {
   pixelRatio: number;
@@ -30,6 +31,7 @@ export const QUALITY: Record<QualityPreset, QualitySettings> = {
   low: { pixelRatio: 1.0, floor: .6, samples: 0, bloom: false, bloomStrength: 0, shadows: false, anisotropy: 2, mirror: 0, probe: false, deep: false, particles: 120 },
   medium: { pixelRatio: 1.0, floor: .7, samples: 4, bloom: true, bloomStrength: .15, shadows: true, anisotropy: 4, mirror: 512, probe: true, deep: false, particles: 320 },
   high: { pixelRatio: 1.5, floor: .55, samples: 4, bloom: true, bloomStrength: .17, shadows: true, anisotropy: 8, mirror: 800, probe: true, deep: true, particles: 640 },
+  ultra: { pixelRatio: 2, floor: .8, samples: 4, bloom: true, bloomStrength: .17, shadows: true, anisotropy: 16, mirror: 1280, probe: true, deep: true, particles: 640 },
 };
 
 /**
@@ -74,11 +76,12 @@ const FinishShader = {
     /** Screen position of the point the car is travelling towards. */
     uFocus: { value: new THREE.Vector2(.5, .56) },
     /** Centre and radii of the player's car on screen, kept sharp. */
+    uDetail: { value: 0 },
     uCar: { value: new THREE.Vector4(.5, .3, .2, .2) },
   },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse, tGlow, tShade, tHaze; uniform float uDeep, uHaze, uGlow, uExposure, uTime, uAspect, uSpeed, uNitro, uImpact, uNight; uniform vec2 uFocus; uniform vec4 uCar;
+    uniform sampler2D tDiffuse, tGlow, tShade, tHaze; uniform float uDetail, uDeep, uHaze, uGlow, uExposure, uTime, uAspect, uSpeed, uNitro, uImpact, uNight; uniform vec2 uFocus; uniform vec4 uCar;
     varying vec2 vUv;
     ${FILM}
     float hash(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
@@ -93,7 +96,21 @@ const FinishShader = {
         float jitter = hash(gl_FragCoord.xy + fract(uTime) * 61.) ;
         for (int i = 0; i < 9; i++) color += texture2D(tDiffuse, vUv - away * blur * (float(i) + jitter - 1.) / 9. * 2.).rgb;
         color /= 9.;
-      } else color = texture2D(tDiffuse, vUv).rgb;
+      } else {
+        color = texture2D(tDiffuse, vUv).rgb;
+        // Recover fine edges when upscaling. Bound the correction around bright lamps
+        // and black paint so HDR highlights cannot produce dark outlines.
+        if (uDetail > 0.) {
+          vec2 px = 1. / vec2(textureSize(tDiffuse, 0));
+          vec3 a = texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb;
+          vec3 b = texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb;
+          vec3 c = texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb;
+          vec3 d = texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb;
+          vec3 edge = color - .25 * (a + b + c + d);
+          vec3 limit = .21 * color / (1. + color);
+          color += clamp(edge * uDetail, -limit, limit);
+        }
+      }
       // The lens splits colour a little at the edge of frame, more under nitro or a hit.
       float split = (.0006 + .0026 * uNitro + .006 * uImpact) * smoothstep(.35, 1.1, reach);
       if (split > .0008) {
@@ -116,15 +133,18 @@ const FinishShader = {
       color = mix(vec3(luma), color, mix(1.14, 1.07, uNight));
       color = mix(color, color * color * (3. - 2. * color), mix(.12, .26, uNight));
       color = pow(max(color, 0.), vec3(1. / 2.2));
-      color += (hash(gl_FragCoord.xy + fract(uTime * 7.) * 97.) - .5) * .018;
+      color += (hash(gl_FragCoord.xy + fract(uTime * 7.) * 97.) - .5) * .010;
       gl_FragColor = vec4(color, 1.);
     }`,
 };
 
 /** How sharp the picture could be last time without missing frames. */
 const KEPT = 'midnight-apex.detail';
-function keptScale(): number {
-  try { return Number(localStorage.getItem(KEPT)) || 1; } catch { return 1; }
+function scaleKey(preset: QualityPreset): string {
+  return preset === 'ultra' ? KEPT + '.ultra' : KEPT;
+}
+function keptScale(preset: QualityPreset): number {
+  try { return Number(localStorage.getItem(scaleKey(preset))) || 1; } catch { return 1; }
 }
 
 export interface Motion { speed: number; nitro: number; impact: number; chase: boolean }
@@ -171,7 +191,7 @@ export class RendererCore {
   setQuality(preset: QualityPreset): void {
     this.preset = preset;
     const q = QUALITY[preset];
-    this.pace = new Pace(Math.min(1, Math.max(q.floor, keptScale())));
+    this.pace = new Pace(Math.min(1, Math.max(q.floor, keptScale(preset))));
     this.renderer.shadowMap.enabled = q.shadows;
 
     this.post?.dispose();
@@ -239,6 +259,7 @@ export class RendererCore {
       u.uExposure.value = this.renderer.toneMappingExposure;
       u.uAspect.value = this.camera.aspect;
       u.uNight.value = this.night;
+      u.uDetail.value = this.settings.deep ? .22 + .58 * (1 - this.pace.scale) : 0;
       if (motion) {
         u.uSpeed.value = damp(u.uSpeed.value, motion.speed, 5, dt);
         u.uNitro.value = damp(u.uNitro.value, motion.nitro, 7, dt);
@@ -257,7 +278,7 @@ export class RendererCore {
     if (document.hidden || !this.pace.tick(dt, this.settings.floor)) return;
     this.applyScale();
     // Start from here next time, rather than stuttering down to it again.
-    try { localStorage.setItem(KEPT, this.pace.scale.toFixed(3)); } catch { /* private window */ }
+    try { localStorage.setItem(scaleKey(this.preset), this.pace.scale.toFixed(3)); } catch { /* private window */ }
   }
 
   /**

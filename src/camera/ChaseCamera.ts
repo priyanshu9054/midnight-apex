@@ -175,7 +175,7 @@ export class ChaseCamera {
    * along the front row at wheel height, then up and over into the chase view.
    * `t` runs 0 to 1.
    */
-  introduction(s: CarSnapshot, t: number, duel = false): void {
+  introduction(s: CarSnapshot, t: number, duel = false, scene = '', crossing?: number): void {
     const c = live.camera;
     const put = (x: number, y: number, z: number, tx: number, ty: number, tz: number, fov: number, roll = 0) => {
       const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
@@ -187,7 +187,15 @@ export class ChaseCamera {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     };
-    if (duel && t < .66) {
+    if (crossing && t >= .34 && t < .66) {
+      // Seen from the stopping lane, the first engine passes behind the falling signals.
+      const k = smoothstep(.34,.66,t);
+      put(7.8-s.x,lerp(1.35,2.1,k),crossing-25,lerp(-5,7,k)-s.x,2.4,crossing,48);
+    } else if (scene === 'street' && t < .34 && !duel) {
+      // Looking down the rows of cars before cutting to wheel height.
+      const k = smoothstep(0,.34,t);
+      put(lerp(6.8,4.5,k),lerp(4.85,2.35,k),lerp(-22,-11,k),0,1.2,8,53);
+    } else if (duel && t < .66) {
       // Both cars share the line. Track across their noses, then pull back behind the exhausts.
       if (t < .34) {
         const k = smoothstep(0, .34, t);

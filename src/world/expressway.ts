@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { streetHeight } from './height';
+import { CROSS_TOWN_Z, streetHeight } from './height';
 import { weathered } from './surfaces';
 import { mergeAll } from './roadkit';
 
@@ -159,14 +159,32 @@ function portRoad(lamps:THREE.Vector3[]) {
     const span = Math.hypot(4,b-a)+.025;
     const tunnel = z >= tunnelEnd;
     parts.box(center,y-.52,z,26,1,span,concrete,false,pitch);
+    // A separate carriageway outside the pillars, rising on the same slab.
+    parts.box(138.6,y-.47,z,9.6,.93,span,graphite,false,pitch);
+    parts.box(142.9,y+.48,z,.54,1,span,concrete,false,pitch);
+    parts.box(138.45,y+.025,z,.12,.016,2,0xeece94,false,pitch);
+    if ((z+2)%16===0 && z<-108) {
+      for (const side of [-1,1]) {
+        const x = center + 9.55*side;
+        parts.box(x,y+3.53,z,.13,5.4,.14,graphite);
+        parts.box(x-side*.88,y+6.21,z,1.92,.13,.27,graphite);
+        parts.box(x-side*1.42,y+6.11,z,1.13,.09,.24,0xffaf79,true);
+        lamps.push(new THREE.Vector3(x-side*1.42,y+5.96,z));
+      }
+    }
+    if (z<-196 || z>-22) {
+      for (const x of [134.15,142.9]) parts.box(x,y+2.35,z,.5,4.7,span,concrete,false,pitch);
+      parts.box(138.6,y+4.8,z,9.6,.38,span,concrete,false,pitch);
+    }
     for (const s of [-1,1]) {
       const edge = center+s*9.55;
-      parts.box(edge,y+.59,z,.61,1.11,span,concrete,false,pitch);
-      parts.box(edge-s*.31,y+.91,z,.032,.086,span,tunnel ? 0x0573ec : 0xff6709,true,pitch);
+      const opening = s===1 && z>=-196 && z<=-22;
+      parts.box(edge,y+(opening ? .39:.59),z,.61,opening ? .76:1.11,span,concrete,false,pitch);
+      parts.box(edge-s*.31,y+(opening ? .62:.91),z,.032,.086,span,tunnel ? 0x0573ec : 0xff6709,true,pitch);
       if (tunnel) {
-        parts.box(center+s*10.28,y+3.27,z,1.03,6.54,span,concrete,false,pitch);
-        parts.box(center+s*9.74,y+2.59,z,.135,.62,span,0x152a51,false,pitch);
-        parts.box(center+s*9.68,y+3.02,z,.13,.083,span,0x3ab7ff,true,pitch);
+        parts.box(center+s*10.28,y+(opening ? 5.12:3.27),z,1.03,opening ? 2.84:6.54,span,concrete,false,pitch);
+        parts.box(center+s*9.74,y+(opening ? 3.92:2.59),z,.135,.62,span,0x152a51,false,pitch);
+        parts.box(center+s*9.68,y+(opening ? 3.67:3.02),z,.13,.083,span,0x3ab7ff,true,pitch);
         parts.box(center+s*9.71,y+3.44,z,.19,4.58,.15,graphite);
         parts.box(center+s*7.74,y+5.48,z,4.54,.49,span,graphite,false,pitch);
         parts.box(center+s*6.1,y+5.17,z,.36,.18,3.03,0xb6e9ff,true,pitch);
@@ -182,20 +200,20 @@ function portRoad(lamps:THREE.Vector3[]) {
         parts.box(center,y+5.67,z,12,.19,.31,concrete);
         parts.box(center,y+5.56,z,3,.074,.26,0x36baff,true);
       }
-    } else if ((z-2)%12 === 0) {
+    } else if ((z-2)%12 === 0 && Math.abs(z - CROSS_TOWN_Z) > 11) {
       for (const s of [-1,1]) parts.box(center+s*7,y/2-.4,z,2.3,y+.5,1.65,concrete);
     }
   }
   // Parallel elevated city freeway over the covered port section.
   for (const side of [-1,1]) {
-    parts.box(center+side*10.69,12,-53,.58,1.29,176,concrete);
-    parts.box(center+side*10.69,12.58,-53,.64,.084,176,0xff942f,true);
+    parts.box(center+side*10.69,16,-53,.58,1.29,176,concrete);
+    parts.box(center+side*10.69,16.58,-53,.64,.084,176,0xff942f,true);
   }
-  parts.box(center,10.91,-53,22.6,1.01,176,concrete);
+  parts.box(center,14.91,-53,22.6,1.01,176,concrete);
   for (let z = -136; z <= 24; z += 16) {
     for (const side of [-1,1]) {
-      parts.box(center+side*11.5,5.21,z,1.46,10.51,1.9,concrete);
-      parts.box(center+side*11.5,9.8,z,3.44,1.25,2.7,graphite);
+      parts.box(center+side*11.5,7.21,z,1.46,14.51,1.9,concrete);
+      parts.box(center+side*11.5,13.8,z,3.44,1.25,2.7,graphite);
     }
   }
   parts.box(center,7.81,4.1,23.4,3.93,.9,graphite);
@@ -203,7 +221,7 @@ function portRoad(lamps:THREE.Vector3[]) {
   for (const side of [-1,1]) {
     parts.box(center+side*8.7,7.77,4.59,2.36,.09,.081,0x00cfff,true);
     parts.box(center+side*8.7,7.34,4.59,1.55,.09,.081,0x00cfff,true);
-    parts.box(center+side*9.45,4.56,-179,.29,9.25,.29,graphite);
+    parts.box(center+side*9.45,streetHeight(center,-179)+3.48,-179,.29,7.12,.29,graphite);
   }
   const gantryY = streetHeight(center,-179)+7.02;
   parts.box(center,gantryY,-179,19.3,.57,.42,graphite);

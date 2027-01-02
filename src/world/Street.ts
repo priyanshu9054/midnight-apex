@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { streetHeight } from './height';
+import { freeway } from './freeway';
+import { underground } from './underground';
+import { basement, riverTunnel, CROSS_TOWN_Z, streetHeight } from './height';
 import { buildExpressway, crossings, grade, tunnelStart, tunnelEnd } from './expressway';
 import { boulevard } from './boulevard';
 import { modelFleet, parkedFleet, type ParkingSpot } from './parked';
@@ -57,9 +59,8 @@ function mulberry(seed: number) {
 }
 
 /**
- * One night street in a Los Angeles-style district, closed into a raceable
- * block: a long neon boulevard with shopfronts and palms, two cross streets,
- * and an industrial back strip running under a freeway overpass.
+ * Bayside runs from the boulevard through the flood channel, downtown,
+ * the two parking decks and the freight flyover, then back through the port.
  *
  * Everything static is merged or instanced. The only real lights in the whole
  * scene are the car's headlights; every street lamp, window and sign here is
@@ -103,7 +104,7 @@ export function buildStreetDistrict(): DistrictBuild {
       const b = frames[(i + 1) % frames.length];
       const inner = HALF;
       const outer = HALF + PAVEMENT;
-      if (a.pos.x < 50 && crossings.some(z => Math.abs((a.pos.z+b.pos.z)/2-z)<5.3)) continue;
+      if (a.distance < boulevardEnd && crossings.some(z => Math.abs((a.pos.z+b.pos.z)/2-z)<5.3)) continue;
       kerbParts.push(stripQuad(a, b, side, inner, inner, 0.0, KERB_HEIGHT));
       paveParts.push(flatStrip(a, b, side, inner, outer, KERB_HEIGHT));
       paveParts.push(stripQuad(a, b, side, outer, outer, 0.0, KERB_HEIGHT));
@@ -133,10 +134,11 @@ export function buildStreetDistrict(): DistrictBuild {
   const total = frames[frames.length - 1].distance;
 
   // Hero boulevard: the long run heading up +Z on the west side of the block.
-  const junctionDistances = crossings.map(z => distanceAtZ(frames, z, false, boulevardEnd)), last = distanceAtZ(frames, crossings[0], true);
+  const junctionDistances = crossings.map(z => distanceAtZ(frames, z, false, boulevardEnd)), last = boulevardEnd + 7;
   for (const side of [-1,1]) {
-    let from = 6;
-    // Up to each side street, on from the garages beside it, and after the last one round the bends to the tunnel.
+    // Leave a block open around the start, including the cross-town road.
+    let from = distanceAtZ(frames,-139,false,boulevardEnd);
+    // Each side street and its garages interrupt the shopfronts.
     for (const to of [...junctionDistances, last]) {
       buildBlock(frames, {
         setback: BUILDING_LINE, side,
@@ -162,12 +164,33 @@ export function buildStreetDistrict(): DistrictBuild {
       startDistance: yardFrom, endDistance: yardTo,
     }, buckets, rng);
   }
+  // Storefronts around the downtown S-bend, and warehouses under the flyover.
+  const near = (x:number,z:number) => frames.reduce((best,f) =>
+    (f.pos.x-x)**2+(f.pos.z-z)**2 < (best.pos.x-x)**2+(best.pos.z-z)**2 ? f : best).distance;
+  for(const side of [-1,1]) {
+    for(const [from,to,city] of [
+      [near(-157,705),near(97,820),true],
+      [near(-12,300),near(-126,341),false],
+      [near(318,505),near(460,487),false],
+      [near(442,368),near(260,380),false],
+    ] as const) {
+      buildBlock(frames, {
+        setback: city ? 16 : 22, side, startDistance:from, endDistance:to,
+        minHeight:city ? 23 : 7, maxHeight:city ? 73 : 15,
+        minWidth:18, maxWidth:28, shopChance:city ? .95 : .1,
+        neonChance:city ? .88 : .18, gap:city ? 3 : 8, fit:true,
+      },buckets,rng);
+    }
+  }
   finishBlocks(buckets, cityMats, group);
 
   const yard = buildContainerYard(frames, yardFrom, yardTo, BUILDING_LINE, rng);
   group.add(yard);
   group.add(buildFloodMasts(frames, yardFrom, yardTo, BUILDING_LINE, makeRadialGlow(), rng));
   group.add(buildCranes([
+    { x: 550, z: 424, yaw: Math.PI / 2 },
+    { x: 480, z: 308, yaw: -.4 },
+    { x: 325, z: 571, yaw: Math.PI },
     { x: 150, z: -40, yaw: Math.PI / 2 },
     { x: 150, z: 90, yaw: Math.PI / 2 },
     { x: 150, z: -170, yaw: Math.PI / 2 },
@@ -175,10 +198,23 @@ export function buildStreetDistrict(): DistrictBuild {
 
   // -------------------------------------------------- lights, palms, props
   const lamps: THREE.Vector3[] = [];
-  group.add(buildStreetLights(frames, lamps));
+  const north = underground(frames, lamps);
+  group.add(buildStreetLights(frames, lamps), north.group);
   const { port, junctions } = buildExpressway(lamps);
-  const haze = lamps.map(l => l.x === 122 && l.z >= tunnelEnd && l.z <= tunnelStart ? hanging(l.x, l.y + .6, l.z, 0x58a8ff, .8, .1) : hanging(l.x, l.y, l.z, 0xff9a48));
+  const haze = lamps.map(l => l.x === 122 && l.z >= tunnelEnd && l.z <= tunnelStart ? hanging(l.x, l.y + .6, l.z, 0x58a8ff, .8, .1) : hanging(l.x, l.y, l.z,
+    basement(l.x,l.z) ? (l.z < 704 && l.x < 315 ? 0x508fff : 0xd042ff) : 0xff9a48));
   group.add(port,junctions);
+  const crossingZ = CROSS_TOWN_Z;
+  const crossTown = freeway(true);
+  crossTown.group.position.z = crossingZ;
+  group.add(crossTown.group);
+  for(const s of [-1,1]) {
+    for(const dz of [-38,-26,-14,0,14]) {
+      const x = s * (dz === 0 ? 5.6 : 9.6);
+      lamps.push(new THREE.Vector3(x,4.6,crossingZ+dz));
+      haze.push(hanging(x,4.6,crossingZ+dz,dz === 0 ? 0xffac60 : 0xff289e,.63,.14));
+    }
+  }
   const moon = new THREE.DirectionalLight(0xaabfe2, .34);
   moon.castShadow = true;
   Object.assign(moon.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: .5, far: 60 });
@@ -189,7 +225,7 @@ export function buildStreetDistrict(): DistrictBuild {
   const lights = Array.from({ length: 3 }, () => new THREE.PointLight(0xff993e, 0, 28, 2));
   group.add(...lights);
   const palms = boulevard(frames, boulevardEnd);
-  const { group: parking, spots, simple } = buildParkedCars(rng);
+  const { group: parking, spots, simple } = buildParkedCars(rng,spawn.z);
   let fleet: Awaited<ReturnType<typeof modelFleet>> | undefined;
   group.add(palms, parking);
   group.add(buildOverpass());
@@ -224,9 +260,16 @@ export function buildStreetDistrict(): DistrictBuild {
   return {
     group,
     haze,
-    clear: life.clear,
+    clear(x,z) {
+      const local = z-crossingZ;
+      return life.clear(x,z) && !(Math.abs(x)>10.55 && [-43,-33,-23,-13,-5.7,5.7,12,22].some(t=>Math.abs(t-local)<1.3));
+    },
     loadClutter: life.load,
-    updateLife: life.update,
+    updateLife(dt,eye) {
+      life.update(dt,eye);
+      crossTown.update(dt);
+      north.update(dt);
+    },
     async loadFleet() {
       fleet = await modelFleet(spots);
       simple.forEach(o => { o.visible = false; });
@@ -253,8 +296,12 @@ export function buildStreetDistrict(): DistrictBuild {
       lights.forEach((light, i) => {
         light.position.copy(lamps[i]);
         const covered = light.position.x === 122 && light.position.z >= tunnelEnd && light.position.z <= tunnelStart;
-        light.color.setHex(covered ? 0x7cc4ff : 0xffb26b);
-        light.intensity = (covered ? 128 : 210) * (1 - THREE.MathUtils.smoothstep(light.position.distanceTo(position), 21, 35));
+        const pit = Math.abs(light.position.x) < 11 && Math.abs(light.position.z - crossingZ) < 43;
+        const garage = basement(light.position.x, light.position.z);
+        const tunnel = riverTunnel(light.position.x, light.position.z);
+        const parkingColor = light.position.z < 704 && light.position.x < 315 ? 0x729eff : 0xe579ff;
+        light.color.setHex(garage ? parkingColor : pit && Math.abs(light.position.x)>8 ? 0xff4191 : covered ? 0x7cc4ff : 0xffb26b);
+        light.intensity = (garage ? 108 : tunnel ? 142 : pit ? 57 : covered ? 128 : 210) * (1 - THREE.MathUtils.smoothstep(light.position.distanceTo(position), 21, 35));
       });
     },
     collision,
@@ -291,10 +338,16 @@ function flatStrip(a: Frame, b: Frame, side: number, inner: number, outer: numbe
 }
 
 function groundPlane(): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(2600, 2600, 1, 1);
-  g.rotateX(-Math.PI / 2);
-  g.translate(60, -0.05, 10);
-  return g;
+  // Leave open cuts for the river bed and the two basement ramps.
+  const apron = (x: number, z: number, w: number, d: number, y = -.05) =>
+    new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2).translate(x,y,z);
+  return mergeAll([
+    apron(60, 10, 2600, 2600, -12),
+    apron(60, -480, 2600, 1620),
+    apron(15, 820, 160, 980),
+    apron(727.5, 435, 1265, 210),
+    apron(-400, 1005, 670, 610),
+  ])!;
 }
 
 /** Concrete slabs, four by four: each at its own height and shade, with worn corners and open joints. */
@@ -329,7 +382,10 @@ function buildStreetLights(frames: Frame[], lamps: THREE.Vector3[]): THREE.Group
     next += spacing;
     side = -side;
 
+    if (f.pos.z > 268) continue;
+    if (f.pos.x < 10 && f.pos.z > -223 && f.pos.z < -145) continue;
     if (f.pos.x > 105 && f.pos.z >= tunnelEnd - 3 && f.pos.z <= tunnelStart + 2) continue;
+    if (f.pos.x > 105 && f.pos.z < -105 && f.pos.z > -222) continue;
     const bx = f.pos.x + f.right.x * (HALF + 2.2) * side;
     const bz = f.pos.z + f.right.z * (HALF + 2.2) * side;
     const yaw = Math.atan2(f.tangent.x, f.tangent.z);
@@ -377,7 +433,7 @@ function buildStreetLights(frames: Frame[], lamps: THREE.Vector3[]): THREE.Group
 }
 
 /** Parked cars, instanced: body shell plus glass and lamps. */
-function buildParkedCars(rng: () => number) {
+function buildParkedCars(rng: () => number, spawnZ: number) {
   const out = new THREE.Group();
   out.name = 'parked_cars';
 
@@ -392,6 +448,9 @@ function buildParkedCars(rng: () => number) {
     });
   }
 
+  for (const s of [-1,1]) for (const dz of [-17,-14,-8,-5,-2,2,5,8,24,28,32,36,40,47,51]) {
+    spots.push({x:s*15.1,z:spawnZ+dz,yaw:-s*1.27+(rng()-.5)*.18,tint:new THREE.Color(palette[Math.floor(rng()*palette.length)])});
+  }
   const simple = [parkedFleet(spots.filter((_,i) => i % 3 !== 0), false), parkedFleet(spots.filter((_,i) => i % 3 === 0), true)];
   // Contact shadows stay whichever cars are drawn above them.
   const shadow = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.9,5.6).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({
@@ -476,7 +535,7 @@ function guardRail(circuit: Circuit) {
     // The grid has its concrete and the port road its parapets.
     if (Math.abs(a.distance - start.distance - 6) < 24.5 && a.distance < 110) return;
     if (a.pos.x > 100 && a.pos.z < PORT_FROM && a.pos.z > PORT_TO - 1) return;
-    const bend = Math.abs(a.right.z) > .06, yaw = Math.atan2(a.tangent.x, a.tangent.z);
+    const bend = a.pos.z < 270 && Math.abs(a.right.z) > .06, yaw = Math.atan2(a.tangent.x, a.tangent.z);
     for (const side of [-1, 1]) {
       const wa = clearance(a.distance) + .19, wb = clearance(b.distance) + .19;
       const at = (f: Frame, w: number, y: number) => [f.pos.x + f.right.x * w * side, y, f.pos.z + f.right.z * w * side];
@@ -495,7 +554,7 @@ function guardRail(circuit: Circuit) {
       }
     }
     // Arrows on the outside of the return bends, just behind the rail.
-    if (i % 3 || Math.abs(a.pos.z) < 292) return;
+    if (i % 3 || a.pos.z > -292) return;
     const turn = yaw + Math.PI - .6, w = clearance(a.distance) + 1;
     const x = a.pos.x + a.right.x * w, z = a.pos.z + a.right.z * w;
     posts.push(new THREE.BoxGeometry(.12, 1.4, .12).translate(x, .7, z));
