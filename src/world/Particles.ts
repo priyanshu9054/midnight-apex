@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { CarPhysics } from '../car/CarPhysics';
-import { clamp01 } from '../util/math';
+import { clamp01, lerp, smoothstep } from '../util/math';
 import { streetHeight } from './height';
 import { puddleAt } from './puddles';
 
 const SMOKE = 0, SPRAY = 1, SPARK = 2, DUST = 3, DROP = 4, RING = 5, BIT = 6;
 /** How each kind is drawn: a soft puff, a streak along its flight, a ring lying on the water, or a hard little scrap. */
 const DRAWN = [0, 0, 1, 0, 1, 2, 3];
-const MARKS = 900;
+/** Pieces of rubber on the road: so many are kept for the player's own car, the rest is for everybody else. The oldest goes first. */
+const OWN = 3200, MARKS = 8200;
 
 /**
  * Tyre smoke and rubber, spray, splashes and ripples, sparks, debris, exhaust vapour and skid marks for every car near the player.
@@ -36,8 +37,10 @@ export class Particles {
   private readonly marks: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly markPos: THREE.BufferAttribute;
   private readonly markTint: THREE.BufferAttribute;
-  private markAt = 0;
-  private readonly trails = new Map<CarPhysics, { x: number; z: number; on: boolean }[]>();
+  private readonly markUv: THREE.BufferAttribute;
+  private readonly markAt = [0, OWN];
+  /** Where each tyre last left rubber, the two edges of it, how dark it was and which piece it was. */
+  private readonly trails = new Map<CarPhysics, { x: number; z: number; on: boolean; edge: number[]; dark: number; along: number; piece: number }[]>();
   private readonly owed = new Map<CarPhysics, number>();
   /** Knocks already answered with debris, and how wet each car's wheels were a moment ago. */
   private readonly knocked = new Map<CarPhysics, number>();
@@ -123,16 +126,20 @@ export class Particles {
     const geo = new THREE.BufferGeometry();
     this.markPos = new THREE.BufferAttribute(new Float32Array(MARKS * 12), 3).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
     this.markTint = new THREE.BufferAttribute(new Float32Array(MARKS * 16), 4).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
+    this.markUv = new THREE.BufferAttribute(new Float32Array(MARKS * 8), 2).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
     const index = new Uint32Array(MARKS * 6);
     for (let i = 0; i < MARKS; i++) index.set([0, 1, 2, 2, 1, 3].map(v => v + i * 4), i * 6);
     geo.setAttribute('position', this.markPos);
     geo.setAttribute('color', this.markTint);
+    geo.setAttribute('uv', this.markUv);
     geo.setIndex(new THREE.BufferAttribute(index, 1));
     this.marks = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      map: rubberTexture(), side: THREE.DoubleSide,
+      vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     }));
     this.marks.frustumCulled = false;
-    this.marks.renderOrder = 1;
+    // After the wet road and its mirror, or they would shine through.
+    this.marks.renderOrder = 3;
     scene.add(this.marks);
   }
 
@@ -147,6 +154,14 @@ export class Particles {
     this.place.setXYZW(i, x, y, z, size);
     this.look.setXYZW(i, r, g, b, a);
     this.push.setXYZW(i, DRAWN[kind] === 1 ? vx : Math.random() * 6.28, vy, vz, DRAWN[kind]);
+  }
+
+  /** Answer a blow with debris, once. */
+  private knock(car: CarPhysics, h: number): void {
+    const { blow } = car;
+    if (blow.count === this.knocked.get(car)) return;
+    if (this.knocked.has(car) && blow.force > .2) this.debris(car, blow.x, blow.z, blow.force, blow.wall, h);
+    this.knocked.set(car, blow.count);
   }
 
   /** Scraps and dust flying off a place on the body, `x` to its left and `z` ahead. */
@@ -172,12 +187,19 @@ export class Particles {
       .016 + Math.random() * .04, .6 + Math.random() * .7, red ? .9 : .7, red ? .05 : .8, red ? .04 : .95, .9);
   }
 
-  /** Shed whatever this car's tyres and bodywork are throwing up. `glow` tints smoke with its underglow; `pipes` are its exhausts. */
-  emit(car: CarPhysics, dt: number, glow: THREE.Color, pipes?: readonly THREE.Vector3[]): void {
+  /** Shed whatever this car's tyres and bodywork are throwing up. `glow` tints smoke with its underglow; `pipes` are its exhausts; `own` is the player's. */
+  emit(car: CarPhysics, dt: number, glow: THREE.Color, pipes?: readonly THREE.Vector3[], own = false): void {
+    // Nothing touches the road up there.
+    if (car.lift > .05 || car.wrecked) {
+      this.trails.get(car)?.forEach(t => this.lift(t));
+      this.splash = 0;
+      if (car.wrecked) { this.level = car.height - .2; this.knock(car, car.height); }
+      return;
+    }
     const s = car.spec, sin = Math.sin(car.yaw), cos = Math.cos(car.yaw), h = streetHeight(car.x, car.z);
     this.level = h + .03;
     let trail = this.trails.get(car);
-    if (!trail) this.trails.set(car, trail = Array.from({ length: 4 }, () => ({ x: 0, z: 0, on: false })));
+    if (!trail) this.trails.set(car, trail = Array.from({ length: 4 }, () => ({ x: 0, z: 0, on: false, edge: [0, 0, 0, 0, 0, 0], dark: 0, along: 0, piece: 0 })));
     let owed = (this.owed.get(car) ?? 0);
     const tarmac = 1 - car.loose, l = this.light;
     let soaked = this.soaked.get(car), water = 0;
@@ -185,12 +207,19 @@ export class Particles {
     for (let i = 0; i < 4; i++) {
       const lz = i < 2 ? s.frontAxle : -s.rearAxle, lx = (i % 2 ? -1 : 1) * s.track / 2;
       const x = car.x + sin * lz + cos * lx, z = car.z + cos * lz - sin * lx, slip = car.slip[i];
-      // ---- skid marks
-      const t = trail[i];
-      if (slip > .32 && car.speed > 1.5) {
-        if (!t.on) { t.on = true; t.x = x; t.z = z; }
-        else if (Math.hypot(x - t.x, z - t.z) > .45) { this.mark(t.x, t.z, x, z, clamp01(slip * .75)); t.x = x; t.z = z; }
-      } else t.on = false;
+      // ---- rubber on the road: wheelspin, a slide, or brakes near the limit
+      const t = trail[i], rub = car.rub[i];
+      if (rub > (t.on ? .06 : .12) && car.speed > 1) {
+        const far = Math.hypot(x - t.x, z - t.z);
+        if (!t.on || far > 6) {
+          this.lift(t);
+          t.on = true; t.x = x; t.z = z; t.dark = 0; t.along = Math.random() * 9; t.piece = -1;
+        } else if (far > Math.min(1.1, .34 + car.speed * .018)) {
+          // A tyre that goes sideways leaves a broader band than one that is braked, and needs less to leave a dark one.
+          const dx = (x - t.x) / far, dz = (z - t.z) / far, across = Math.abs(dx * cos - dz * sin);
+          this.mark(t, x, z, dx, dz, far, .125 + .085 * across, smoothstep(.05, lerp(.55, .30, across), rub) * (1 - .06 * across), tarmac, own);
+        }
+      } else this.lift(t);
       // ---- smoke
       if (slip > .22) {
         owed += slip * dt * (i < 2 ? 16 : 34);
@@ -245,11 +274,7 @@ export class Particles {
     this.owed.set(car, Math.min(owed, 3));
     this.splash = water;
     // ---- a knock worth the name leaves something on the road
-    const { blow } = car;
-    if (blow.count !== this.knocked.get(car)) {
-      if (this.knocked.has(car) && blow.force > .2) this.debris(car, blow.x, blow.z, blow.force, blow.wall, h);
-      this.knocked.set(car, blow.count);
-    }
+    this.knock(car, h);
     // ---- warm breath of the exhausts in the night air, thicker when the engine is revved
     if (pipes && car.speed < 15 && !car.nitroActive) for (const p of pipes) {
       const puff = .25 + .75 * clamp01(car.rpm / car.spec.limiter) * (.4 + .6 * car.onThrottle);
@@ -273,17 +298,29 @@ export class Particles {
     }
   }
 
-  private mark(x0: number, z0: number, x1: number, z1: number, strength: number): void {
-    const i = this.markAt;
-    this.markAt = (i + 1) % MARKS;
-    const d = Math.hypot(x1 - x0, z1 - z0) || 1, nx = (z1 - z0) / d * .115, nz = -(x1 - x0) / d * .115;
-    const y0 = streetHeight(x0, z0) + .032, y1 = streetHeight(x1, z1) + .032;
-    const p = this.markPos.array as Float32Array;
-    p.set([x0 - nx, y0, z0 - nz, x0 + nx, y0, z0 + nz, x1 - nx, y1, z1 - nz, x1 + nx, y1, z1 + nz], i * 12);
-    for (let k = 0; k < 4; k++) (this.markTint.array as Float32Array).set([.004, .004, .005, .62 * strength], (i * 4 + k) * 4);
-    this.markPos.addUpdateRange(i * 12, 12);
-    this.markTint.addUpdateRange(i * 16, 16);
-    this.markPos.needsUpdate = this.markTint.needsUpdate = true;
+  /** One more piece of a tyre's track. It begins with the edge the last one ended on, so that bends have no gaps. */
+  private mark(t: { x: number; z: number; edge: number[]; dark: number; along: number; piece: number }, x: number, z: number, dx: number, dz: number, far: number, half: number, dark: number, tarmac: number, own: boolean): void {
+    const ring = own ? 0 : 1, i = this.markAt[ring], nx = dz * half, nz = -dx * half;
+    this.markAt[ring] = i + 1 < (own ? OWN : MARKS) ? i + 1 : ring * OWN;
+    const ends = (px: number, pz: number) => [px - nx, streetHeight(px - nx, pz - nz) + .026, pz - nz, px + nx, streetHeight(px + nx, pz + nz) + .026, pz + nz];
+    const from = t.piece < 0 ? ends(t.x, t.z) : t.edge, to = ends(x, z), next = t.along + far / 1.6, tint = this.markTint.array as Float32Array;
+    (this.markPos.array as Float32Array).set([...from, ...to], i * 12);
+    (this.markUv.array as Float32Array).set([0, t.along, 1, t.along, 0, next, 1, next], i * 8);
+    // Black on tarmac. On earth the tyre only digs up what is darker and damper below.
+    for (let k = 0; k < 4; k++) tint.set([.0035 + .022 * (1 - tarmac), .0034 + .014 * (1 - tarmac), .0036 + .007 * (1 - tarmac), (k < 2 ? t.dark : dark) * (.90 - .25 * (1 - tarmac))], (i * 4 + k) * 4);
+    Object.assign(t, { x, z, edge: to, dark, along: next, piece: i });
+    for (const [a, n] of [[this.markPos, 12], [this.markUv, 8], [this.markTint, 16]] as const) { a.addUpdateRange(i * n, n); a.needsUpdate = true; }
+  }
+
+  /** The tyre grips again: its track fades out instead of ending in a straight edge. */
+  private lift(t: { on: boolean; piece: number }): void {
+    if (t.on && t.piece >= 0) {
+      const tint = this.markTint.array as Float32Array, at = t.piece * 16;
+      tint[at + 11] = tint[at + 15] = 0;
+      this.markTint.addUpdateRange(at, 16);
+      this.markTint.needsUpdate = true;
+    }
+    t.on = false;
   }
 
   update(dt: number): void {
@@ -325,6 +362,26 @@ export class Particles {
     this.trails.clear();
     this.knocked.clear();
   }
+}
+
+/** What a tyre leaves behind: two dark shoulders, the grooves of the tread between them, and stone that shows through. */
+function rubberTexture(): THREE.CanvasTexture {
+  const W = 64, H = 512, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d')!, image = g.createImageData(W, H);
+  let seed = 91;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const lines = Array.from({ length: W }, () => rnd()), rows = Array.from({ length: 32 }, () => .82 + .18 * rnd());
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (x + .5) / W * 2 - 1, edge = 1 - smoothstep(.74, 1, Math.abs(u)), groove = [-.42, 0, .42].reduce((n, at) => n * (1 - .42 * Math.exp(-(((u - at) / .07) ** 2))), 1);
+    const r = y / H * 32, row = rows[Math.floor(r)] + (rows[(Math.floor(r) + 1) % 32] - rows[Math.floor(r)]) * (r % 1), stone = rnd() < .13 ? .55 : 1;
+    image.data.set([255, 255, 255, 255 * edge * groove * (.80 + .20 * Math.abs(u)) * (.78 + .22 * lines[x]) * row * stone], (y * W + x) * 4);
+  }
+  g.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(c);
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
 }
 
 /** One soft, lumpy cloud. */

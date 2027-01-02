@@ -34,7 +34,7 @@ async function boot() {
   // One soundtrack from the first menu to the finish line.
   const audio = new MotorAudio();
 
-  let menu = proving ? undefined : new TrackMenu();
+  let menu = proving ? undefined : new TrackMenu(audio);
   let track = trackById(params.get('scene'));
   let garage = params.has('garage');
   if (menu) {
@@ -56,13 +56,13 @@ async function boot() {
     say('Opening the garage…');
     let room: GarageMenu | undefined;
     try {
-      room = new GarageMenu(core, track);
+      room = new GarageMenu(core, track, audio);
       await room.open();
       menu.close();
       const choice = await room.choice();
       if (!choice) { location.assign(tracksAddress()); return; }
       mine = choice;
-      menu = new TrackMenu();
+      menu = new TrackMenu(audio);
       await menu.open(track.id, true);
     } catch (error) { console.warn('[garage] unavailable, driving the last car', error); }
     room?.close();

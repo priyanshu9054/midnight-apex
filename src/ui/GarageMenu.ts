@@ -4,7 +4,9 @@ import { SPECS } from '../car/specs';
 import type { Track } from '../config/tracks';
 import type { RendererCore } from '../core/Renderer';
 import { GarageRoom } from '../world/GarageRoom';
+import type { MotorAudio } from '../core/MotorAudio';
 import { MenuPad } from './menuPad';
+import { SongBar } from './SongBar';
 import './garage.css';
 
 export interface MyCar { car: CarId; look: CarLook }
@@ -30,7 +32,7 @@ export class GarageMenu {
   private drag?: { id: number; x: number };
   private closed = false;
 
-  constructor(core: RendererCore, private readonly track: Track, parent: HTMLElement = document.body) {
+  constructor(core: RendererCore, private readonly track: Track, audio: MotorAudio, parent: HTMLElement = document.body) {
     this.room = new GarageRoom(core, track.outlook);
     this.root.id = 'garage';
     this.root.innerHTML = `
@@ -72,6 +74,7 @@ export class GarageMenu {
       this.drag.x = e.clientX;
     });
     for (const end of ['pointerup', 'pointercancel'] as const) stage.addEventListener(end, () => { this.drag = undefined; this.room.release(); });
+    new SongBar(audio, this.root);
     parent.append(this.root);
   }
 

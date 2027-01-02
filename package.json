@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "sim": "esbuild tools/sim-accel.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/sim.mjs --log-level=error && node node_modules/.cache/sim.mjs",
     "sim:race": "esbuild tools/sim-race.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/race.mjs --log-level=error && node node_modules/.cache/race.mjs",
-    "check:arena": "esbuild tools/check-arena.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/arena.mjs --log-level=error && node node_modules/.cache/arena.mjs"
+    "check:arena": "esbuild tools/check-arena.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/arena.mjs --log-level=error && node node_modules/.cache/arena.mjs",
+    "check:rivals": "esbuild tools/check-rivals.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/rivals.mjs --log-level=error && node node_modules/.cache/rivals.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.188.0",

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RendererCore, type QualityPreset } from './Renderer';
 import type { HazeLamp } from './DepthFx';
 import { Race, READY } from './Race';
+import { TrafficFleet } from '../world/TrafficFleet';
 import { Mix, MotorAudio } from './MotorAudio';
 import { Particles } from '../world/Particles';
 import { loadPeople } from '../world/People';
@@ -9,29 +10,33 @@ import { RivalVisual } from '../car/RivalVisual';
 import { CarEffects } from '../car/CarEffects';
 import { SPECS } from '../car/specs';
 import { recallLevel } from './level';
+import { recallDrivers } from './grid';
 import { lineup, type Racer } from './roster';
+import { bondWith, keepStanding, opening, recallStanding, settle, type Report, type Words } from './standing';
 import { eyesOf } from '../car/garage';
 import type { CarId, CarLook } from '../car/CarModel';
 import { RaceGrid } from '../world/RaceGrid';
 import { spectators } from '../world/dressing';
 import { gentleHeight, gentlePitch, standAt, streetHeight, streetPitch, streetRoll } from '../world/height';
 import { Input } from './Input';
-import { CarPhysics, type CarSnapshot } from '../car/CarPhysics';
+import { CarPhysics, MIDDLE, type CarSnapshot } from '../car/CarPhysics';
 import { CarVisual } from '../car/CarVisual';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { buildTestTrack } from '../world/TestTrack';
 import { buildStreetDistrict } from '../world/Street';
+import { buildPort } from '../world/port';
+import { buildPass } from '../world/pass';
 import { NightWeather } from '../world/weather';
 import { buildIsland, type Island } from '../world/island/Island';
 import { buildArena, type Arena } from '../world/arena/Arena';
 import { air } from '../world/island/air';
 import { buildNightEnvironment, Reflections, type NightEnvironment } from '../world/Environment';
-import { HUD } from '../ui/HUD';
+import { HUD, type RaceView } from '../ui/HUD';
 import type { ChartFacts } from '../ui/Chart';
 import { TuningPanel } from '../ui/TuningPanel';
 import { live } from '../config/tuning';
 import { TRACKS, trackAfter, trackById, type TrackId } from '../config/tracks';
-import { angleDelta, lerp } from '../util/math';
+import { angleDelta, damp, lerp } from '../util/math';
 
 const emptySnapshot = (): CarSnapshot => ({
   x: 0,
@@ -44,6 +49,10 @@ const emptySnapshot = (): CarSnapshot => ({
   wheelSpin: 0,
   speed: 0,
   deck: 0,
+  free: false,
+  y: 0,
+  tip: 0,
+  lean: 0,
   travel: [0, 0, 0, 0],
 });
 
@@ -59,6 +68,8 @@ export class Game {
   private grid?: RaceGrid;
   private readonly opponents: { visual: RivalVisual; prev: CarSnapshot; curr: CarSnapshot; blend: CarSnapshot }[] = [];
   private sprintFinish?: THREE.Mesh;
+  /** Ordinary cars, where a race goes through them. */
+  private fleet?: TrafficFleet;
   private readonly field: Racer[];
   private readonly glows: THREE.Color[];
   readonly hud: HUD;
@@ -79,6 +90,8 @@ export class Game {
   private env?: NightEnvironment;
   /** Over the city and the docks. The island sees to its own. */
   private weather?: NightWeather;
+  private port?: ReturnType<typeof buildPort>;
+  private pass?: ReturnType<typeof buildPass>;
   island?: Island;
   arena?: Arena;
   /** Headlights in damp air, the player's first. */
@@ -111,7 +124,13 @@ export class Game {
   private particles?: Particles;
   /** How good the rivals are, as picked on the start screen. */
   private readonly level = recallLevel();
+  /** How the player stands with everybody, what somebody has to say before this race, and what came of it. */
+  private readonly standing = recallStanding();
+  private words?: Words;
+  private report?: Report;
   private finishTime = 0;
+  /** How much the camera goes by the car's own height instead of the road's. 1 in the air. */
+  private aloft = 0;
   private accumulator = 0;
   private lastTime = 0;
   private sessionTime = 0;
@@ -130,26 +149,33 @@ export class Game {
     private readonly audio = new MotorAudio(), driver = '') {
     this.core = container instanceof RendererCore ? container : new RendererCore(container);
     this.physics = new CarPhysics(SPECS[mine.car]);
-    this.field = lineup(mine.car, driver, Math.random, this.level);
+    this.field = lineup(mine.car, driver, Math.random, this.level, this.standing.wants?.name, recallDrivers());
     this.glows = this.field.map((r,i) => new THREE.Color(i ? r.underglow ?? 0 : 0x1a52ff));
     this.hud = new HUD(SPECS[mine.car]);
     this.input = new Input();
     this.camera = new ChaseCamera(this.core.camera);
     this.camera.eyes = eyesOf(mine.car);
     this.tuner = new TuningPanel();
+    this.hud.playing(this.audio);
     this.audio.onNote = text => this.hud.note(text);
     this.hud.onWeather = () => this.changeWeather();
   }
 
   async init(onProgress?: (msg: string) => void): Promise<void> {
-    onProgress?.({ street: 'Lighting the boulevard', track: 'Laying tarmac', island: 'Raising the island', arena: 'Opening the docks' }[this.scene_name]);
+    onProgress?.({ port: 'Opening the freight yard', pass: 'Lighting the pass', street: 'Lighting the boulevard', track: 'Laying tarmac', island: 'Raising the island', arena: 'Opening the docks' }[this.scene_name]);
     const district = this.scene_name === 'street' ? buildStreetDistrict() : undefined;
     const island = this.island = this.scene_name === 'island' ? await buildIsland(this.core.renderer, this.core.scene) : undefined;
     const arena = this.arena = this.scene_name === 'arena' ? buildArena() : undefined;
-    const venue = district ?? island ?? arena;
+    const port = this.port = this.scene_name === 'port' ? buildPort(this.scene, this.core.renderer) : undefined;
+    const pass = this.pass = this.scene_name === 'pass' ? buildPass(this.scene,this.core.renderer) : undefined;
+    const special = port ?? pass;
+    const venue = district ?? island ?? arena ?? (special ? {
+      group: special.group, circuit: special.circuit, collision: special.circuit.collision, spawn: special.circuit.spawn,
+      length: special.circuit.length, stats: { barrierSegments: special.circuit.frames.length * 2 },
+    } : undefined);
     this.track = venue ?? buildTestTrack();
     this.core.scene.add(this.track.group);
-    if (island) {
+    if (island || special) {
       this.core.camera.far = 6000;
       this.core.camera.updateProjectionMatrix();
     } else {
@@ -168,13 +194,13 @@ export class Game {
     // Spawn a little behind the line so the first thing you see is the straight.
     this.physics.setSpawn(this.track.spawn.x, this.track.spawn.z, this.track.spawn.yaw);
     if (venue) {
-      this.race = new Race(venue.circuit, this.physics, this.field);
+      this.race = new Race(venue.circuit, this.physics, this.field, this.level.busy);
       const start = new THREE.Vector3(venue.spawn.x,0,venue.spawn.z);
-      this.grid = new RaceGrid(this.scene,start,venue.spawn.yaw,!!arena);
+      this.grid = new RaceGrid(this.scene,start,venue.spawn.yaw,!!arena,!!special);
       this.cars = this.race.drivers.map(d => d.car);
       if (!district) { standAt(0); Mix.gather(venue.spawn.x,venue.spawn.z,venue.spawn.yaw); }
       onProgress?.('Calling the crew');
-      const crowd = this.grid.populate(this.scene,district ? spectators(district.circuit).filter(p => p.y > 2 || district.clear(p.x, p.z)) : (island ?? arena)!.people, !island)
+      const crowd = this.grid.populate(this.scene,district ? spectators(district.circuit).filter(p => p.y > 2 || district.clear(p.x, p.z)) : (island ?? arena ?? special)!.people, !island && !special)
         .catch(error => console.warn('[crowd] unavailable', error));
       const rivals = await Promise.all(this.field.slice(1).map(({ spec, look, underglow }) =>
         RivalVisual.create({ model: SPECS[spec].model, look, underglow })));
@@ -186,14 +212,17 @@ export class Game {
       const finish = this.race.sprintRoute.at(-1)!;
       const previous = this.race.sprintRoute.at(-2)!;
       standAt(0);
-      const stripe = new THREE.PlaneGeometry(18,.65).rotateX(-Math.PI/2);
+      const stripe = new THREE.PlaneGeometry(pass ? 10 : 18,.65).rotateX(-Math.PI/2);
       this.sprintFinish = new THREE.Mesh(stripe, new THREE.MeshBasicMaterial({color:0xffdfac}));
       this.sprintFinish.position.set(finish.x,streetHeight(finish.x,finish.z)+.035,finish.z);
       this.sprintFinish.rotation.y = Math.atan2(finish.x-previous.x,finish.z-previous.z);
       this.scene.add(this.sprintFinish);
       this.snapRivals();
       if (arena) void crowd.then(() => this.grid!.lamplight(arena.lamplight.sky, arena.lamplight.ground));
-      await Promise.all([crowd, (district ?? arena)?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error)),
+      if (this.race.traffic) await TrafficFleet.create(this.race.traffic.cars).then(fleet => { this.fleet = fleet; this.scene.add(fleet.group); })
+        // Cars nobody can see are no fun to run into: without them there is no such event.
+        .catch(error => { console.warn('[traffic] unavailable', error); this.race!.traffic = undefined; });
+      await Promise.all([crowd, pass?.load(), (district ?? arena)?.loadFleet().catch(error => console.warn('[parked cars] using the simple models', error)),
         arena?.loadHall().catch(error => console.error('[garage] could not be loaded', error)),
         (district ?? arena)?.loadClutter().catch(error => console.warn('[props] could not be loaded', error))]);
     }
@@ -201,7 +230,7 @@ export class Game {
       const { curve } = (district ?? arena)!.circuit;
       this.weather = new NightWeather(this.core.renderer, this.scene, this.env, this.track.group, [...curve.getSpacedPoints(160), ...arena?.circuit.branch.points ?? []]);
     }
-    this.chart = arena?.chart ?? (district ? { places: [{ name: 'Boulevard', x: 0, z: 0 }, { name: 'Port road', x: 122, z: 0 }] } : undefined);
+    this.chart = arena?.chart ?? special?.chart ?? (district ? { places: [{ name: 'Boulevard', x: 0, z: 0 }, { name: 'Port road', x: 122, z: 0 }] } : undefined);
     this.particles = new Particles(this.scene);
     this.beams = [this.car.group, ...this.opponents].map(() => ({ at: new THREE.Vector3(), aim: new THREE.Vector3(), color: new THREE.Color(.80, .90, 1), cone: .93, power: 1.1 }));
     if (venue) this.core.haze.lamps.push(...(district ?? arena)?.haze ?? [], ...this.beams);
@@ -263,13 +292,26 @@ export class Game {
       this.reflections.update(this.car.root.position, 0);
       this.core.prewarm();
     }
+    if (special) {
+      this.reflections = new Reflections(this.core.renderer, this.scene, 4200);
+      this.core.onQuality = q => {
+        this.reflections!.enabled = q.probe;
+        this.particles!.budget = q.particles;
+        pass?.setMirror(q.mirror);
+      };
+      this.core.onQuality(this.core.settings);
+      special.update(0, this.core.camera);
+      if (pass) this.reflections.bake([new THREE.Vector3(0,1.6,0)], [this.car.group, ...this.opponents.map(o => o.visual.group)]);
+      this.reflections.update(this.car.root.position,0);
+      this.core.prewarm();
+    }
     this.ready = true;
     onProgress?.('Ready');
   }
 
   /** How thick the air is, and where the headlights point through it. */
   private mist() {
-    const {haze} = this.core, day = this.island?.air.current;
+    const {haze} = this.core, day = this.island?.air.current ?? this.port?.air.current;
     haze.thick = day ? day.dark ** 2 * (.10 + .10 * day.wet) : this.arena ? .16 : .20;
     if (this.weather) haze.thick *= 1 + .5 * this.weather.current.rain - .35 * this.weather.current.aurora;
     haze.ground = this.car.root.position.y;
@@ -278,7 +320,7 @@ export class Game {
       // Both lamps together, from just ahead of the nose, dipped a little.
       beam.aim.set(sin, -Math.sin(pitch) - .05, cos).normalize();
       beam.at.set(s.x + sin * 1.7, body.position.y + .62, s.z + cos * 1.7);
-      beam.power = day ? 1.1 * day.dark : 1.1;
+      beam.power = !body.visible ? 0 : day ? 1.1 * day.dark : 1.1;
     };
     if (!this.beams.length) return;
     point(this.beams[0], this.car.root, this.blend, this.car.root.rotation.x);
@@ -298,13 +340,13 @@ export class Game {
     act.x = this.blend.x; act.z = this.blend.z; act.y = this.car.root.position.y;
     // Revving on the spot counts for as much as coming past flat out; a slide or a flame for more.
     const revs = p.rpm > 4200 && p.speed < 6 ? .8 : 0, fast = Math.min(1,p.speed/48)*.8, slide = Math.min(1,Math.abs(p.driftAngle)*2.2)*(p.driftDir ? 1 : 0);
-    act.thrill = Math.min(1.3,Math.max(revs,fast)+slide*.5+p.nitroBlend*.25);
+    act.thrill = Math.min(1.3,Math.max(revs,fast)+slide*.5+p.nitroBlend*.25+(this.race?.alongside ? .45 : 0));
     return act;
   }
 
   private snapRivals() {
     this.opponents.forEach((rival,i) => {
-      const car = this.race!.drivers[i+1].car;
+      const car = this.race!.garage[i+1].car;
       car.snapshot(rival.prev);
       car.snapshot(rival.curr);
     });
@@ -366,7 +408,7 @@ export class Game {
         this.throttleHeld = pressed;
         this.opponents.forEach(rival => copySnapshot(rival.curr,rival.prev));
         this.race.step(stepTime,input,world);
-        this.opponents.forEach((rival,i) => this.race!.drivers[i+1].car.snapshot(rival.curr));
+        this.opponents.forEach((rival,i) => this.race!.garage[i+1].car.snapshot(rival.curr));
       } else {
         this.physics.step(stepTime,input,world);
       }
@@ -395,33 +437,36 @@ export class Game {
     });
 
     if (this.race) {
-      this.grid!.update(dt,this.race.countdown,this.core.camera.position,this.show());
-      this.sprintFinish!.visible = this.race.mode === 'sprint';
-      alignToRoad(this.car.root,this.blend);
+      this.grid!.update(dt,this.race.countdown,this.core.camera.position,this.show(),this.race.duel || !!this.port || !!this.pass);
+      this.sprintFinish!.visible = !this.port && this.race.mode === 'sprint';
+      standCar(this.car.root,this.blend);
       this.opponents.forEach((rival,i) => {
-        const entry = this.race!.drivers[i+1];
+        const entry = this.race!.garage[i+1];
         interpolate(rival.prev,rival.curr,alpha,rival.blend);
         const distance = Math.hypot(this.blend.x-rival.blend.x,this.blend.z-rival.blend.z);
-        rival.visual.group.visible = distance < (this.island || this.arena ? 420 : 240) && this.race!.mode !== 'roam';
+        rival.visual.group.visible = this.race!.drivers.includes(entry) && distance < (this.island || this.arena ? 420 : 240) && this.race!.mode !== 'roam';
         if (!rival.visual.group.visible) return;
         standAt(rival.blend.deck);
         rival.visual.apply(dt,rival.blend,{
           brake: this.race!.countdown > 0 ? 1 : entry.controls.brake, backfire: entry.car.backfire, nitro: entry.car.nitroBlend,
           reverse: entry.car.gear === 0, speed: entry.car.speed,
         },distance);
-        alignToRoad(rival.visual.group,rival.blend);
+        standCar(rival.visual.group,rival.blend);
       });
+      standAt(0);
+      this.fleet?.update(dt,alpha,this.core.camera.position,this.race.mode === 'traffic');
     }
 
     if (this.particles && dt > 0) {
       standAt(this.physics.deck);
       const mine = this.car.hero;
       mine?.wear(dt,this.physics,this.input.driver.brake);
-      this.particles.emit(this.physics,dt,this.glows[0],mine?.model.template.exhausts);
+      this.particles.emit(this.physics,dt,this.glows[0],mine?.model.template.exhausts,true);
       this.splash = this.particles.splash;
       if (mine?.model.damage.shattered) { this.shatter = true; this.particles.glass(this.physics,mine.model.damage.shattered); }
       this.opponents.forEach(({visual},i) => {
-        const {car,controls} = this.race!.drivers[i+1];
+        if (!visual.group.visible) return;
+        const {car,controls} = this.race!.garage[i+1];
         visual.wear(dt,car,this.race!.countdown > 0 ? 0 : controls.brake);
         const away = Math.hypot(car.x-this.physics.x,car.z-this.physics.z);
         if (away > 60) return;
@@ -433,26 +478,33 @@ export class Game {
       this.particles.update(dt);
     }
 
+    if (this.race?.events.includes('go')) this.camera.jolt(.6);
     if (!this.freeCamera) {
       this.finishTime = this.race?.finished ? this.finishTime+dt : 0;
       const outside = !!this.race && ((this.race.countdown > 3 && this.race.countdown < READY) || this.finishTime > 1.6);
       this.car.hero?.setInside(this.camera.mode === 'cockpit' && !outside);
       if (this.race && this.race.countdown > 3 && this.race.countdown < READY) {
-        this.camera.introduction(this.blend,(READY-this.race.countdown)/(READY-3));
-      } else if (this.finishTime > 1.6) this.camera.celebrate(dt,this.blend,this.finishTime);
+        this.camera.introduction(this.blend,(READY-this.race.countdown)/(READY-3),this.race.duel);
+      } else if (this.physics.wrecked) this.camera.watch(dt,this.blend,this.finishTime);
+      else if (this.finishTime > 1.6) this.camera.celebrate(dt,this.blend,this.finishTime);
       else this.camera.update(dt,this.blend,{
-        slipAngle: this.physics.slipAngle, nitro: this.physics.nitroBlend, impact: this.physics.lastImpact,
+        slipAngle: this.physics.slipAngle, nitro: this.physics.nitroBlend, impact: Math.max(this.physics.lastImpact,this.physics.thump),
         aLong: this.physics.aLong, rough: this.physics.loose,
       });
-      if (this.race) {
+      if (this.race && !this.physics.wrecked) {
         standAt(this.blend.deck);
-        const cam = this.core.camera;
-        this.camera.settle(dt,gentleHeight(cam.position.x,cam.position.z,this.blend.yaw),
-          gentlePitch(this.blend.x,this.blend.z,this.blend.yaw),this.blend.speed);
+        const cam = this.core.camera, {land} = this.camera;
+        // Over a jump the view goes by the car, not by the ground that drops away under it.
+        this.aloft = this.blend.free && this.physics.lift > 0 ? 1 : damp(this.aloft,0,5,dt);
+        const ground = gentleHeight(cam.position.x,cam.position.z,this.blend.yaw), flown = this.blend.free ? this.blend.y : streetHeight(this.blend.x,this.blend.z);
+        if (this.aloft > .01) land.target = ground;
+        this.camera.settle(dt,lerp(ground,this.aloft > .01 ? damp(land.height,flown,9,dt) : ground,this.aloft),
+          this.aloft > .01 ? this.blend.tip*.5*this.aloft : gentlePitch(this.blend.x,this.blend.z,this.blend.yaw),this.aloft > .01 ? 0 : this.blend.speed);
       }
     }
 
-    const events = this.race?.events ?? [];
+    const events = this.race?.events ?? [], view = this.race?.view();
+    if (view) this.remember(view);
     this.hud.update({
       speedKmh: this.physics.speedKmh,
       rpm: this.physics.rpm,
@@ -464,9 +516,15 @@ export class Game {
         ends: this.physics.driftEnds, end: this.physics.driftEnd, won: this.physics.driftWon,
       },
       timeSeconds: this.sessionTime,
-      race: this.race?.view(),
+      race: view,
+      standing: this.standing,
+      words: this.words,
+      glowOf: name => this.field.find(r => r.name === name)?.underglow,
+      report: this.report,
       rivals: this.level.title,
-      place: this.island
+      place: this.port ? { ...this.place, sky: 'Golden hour', oneSky: true, sector: this.port.sectorAt(this.race!.along) }
+        : this.pass ? { ...this.place, sky: 'Moonlight', oneSky: true, sector: this.pass.sectorAt(this.race!.along), open: true }
+        : this.island
         ? { ...this.place, sky: this.island.air.name, surface: this.island.circuit.surface(this.physics.x, this.physics.z), open: true, roams: true }
         : this.arena ? { ...this.place, sky: this.weather!.name, sector: this.race!.onBranch ? 'Warehouse Shortcut' : this.arena.circuit.surface(this.race!.along), roams: true }
         : { ...this.place, sky: this.weather?.name ?? 'Wet' },
@@ -475,8 +533,9 @@ export class Game {
     });
     this.audio.update(realDt,{
       car: this.physics, race: this.race, events, camera: this.core.camera,
+      crowdCenters: this.pass?.crowdCenters,
       paused: this.paused, hidden: document.hidden, cabin: this.camera.mode === 'cockpit',
-      enclosed: this.arena?.enclosed(this.physics.x,this.physics.z) ?? (this.island ? 0 : undefined),
+      enclosed: this.arena?.enclosed(this.physics.x,this.physics.z) ?? (this.island || this.pass || this.port ? 0 : undefined),
       splash: this.paused ? 0 : this.splash, shatter: this.shatter,
     });
     this.shatter = false;
@@ -488,10 +547,12 @@ export class Game {
       this.weather.update(dt, this.core.camera);
       if (this.race) this.race.grip = this.weather.grip;
     }
-    if (this.island) {
-      this.island.update(dt, this.core.camera);
-      this.island.headlights(this.car.root.position, this.physics.yaw);
-      const day = this.island.air.current;
+    this.pass?.update(dt, this.core.camera);
+    this.port?.update(dt, this.core.camera, this.race!.countdown, this.race!.drag);
+    if (this.island || this.port) {
+      this.island?.update(dt, this.core.camera);
+      this.island?.headlights(this.car.root.position, this.physics.yaw);
+      const day = (this.island ?? this.port)!.air.current;
       CarEffects.dark = this.core.night = day.dark;
       CarEffects.wet = day.wet;
       this.grid?.daylight(day.dark, air.uSunDir.value, day.sun, day.fillSky, day.fillGround);
@@ -505,12 +566,41 @@ export class Game {
     this.mist();
     this.track.updateStreet?.(this.car.root.position, this.core.settings.mirror > 0);
     this.track.updateLife?.(dt, this.core.camera.position);
-    this.arena?.update(dt, this.race!.mode === 'roam' ? this.cars.slice(0, 1) : this.cars, this.car.root.position);
+    this.arena?.update(dt, this.race!.mode === 'roam' ? this.cars.slice(0, 1) : this.race!.duel ? this.race!.drivers.map(d => d.car) : this.cars, this.car.root.position);
     this.reflections?.update(this.car.root.position,dt);
     this.core.render(dt,{
       speed: Math.min(1,this.physics.speed/live.engine.nitroMaxSpeed), nitro: this.physics.nitroBlend,
       impact: this.physics.lastImpact, chase: this.camera.mode === 'chase',
     });
+  }
+
+  /** What passes between the player and the rivals: somebody speaks up before a race, and it is all written down after it. */
+  private remember(view: RaceView): void {
+    const race = this.race!, { standing } = this;
+    if (race.mode === 'roam') return;
+    const rivals = view.racers.filter(r => !r.player);
+    if (race.countdown === READY) this.words ??= opening(standing, rivals.map(r => r.name));
+    else if (this.words && !race.finished && !bondWith(standing, this.words.name).met) {
+      standing.rivals[this.words.name] = { ...bondWith(standing, this.words.name), met: true };
+      keepStanding(standing);
+    }
+    if (!race.finished || this.report) return;
+    this.report = settle(standing, {
+      level: this.level.id, duel: race.duel, drag: view.course === 'Drag', seconds: view.elapsed, clean: race.clean,
+      out: !!race.drivers[0].out,
+      near: race.mode === 'traffic' ? race.close.count : 0, chain: race.close.best, drift: this.hud.drifted,
+      rivals: rivals.map(r => ({ name: r.name, gap: r.gap, out: !!r.out, hit: race.drivers.some(d => d.hit && this.field[d.id].name === r.name) })),
+    });
+    keepStanding(standing);
+  }
+
+  /** Line up for another race, with whoever asked for one alongside if it is to be a duel. */
+  private restart(change: boolean, duel?: boolean): void {
+    const race = this.race!, wanted = this.field.findIndex((r, i) => i > 0 && r.name === this.standing.wants?.name);
+    if (wanted > 0 && !race.duel) race.foe = wanted;
+    race.restart(change, duel);
+    this.words = this.report = undefined;
+    this.repair();
   }
 
   private handleActions(): void {
@@ -519,10 +609,12 @@ export class Game {
     if (this.input.consume('manual')) this.physics.manual = !this.physics.manual;
     if (this.input.consume('upshift')) this.physics.shift(1);
     if (this.input.consume('downshift')) this.physics.shift(-1);
-    const change = this.input.consume('event') && !!this.race;
-    if (this.input.consume('reset') || change) {
+    const change = this.input.consume('event') && !!this.race && !this.race.pointToPoint;
+    const toggle = this.input.consume('duel') && !!this.race && !this.race.drag && (this.race.countdown === READY || this.race.finished);
+    if (this.input.consume('reset') || change || toggle) {
       if (!this.race) this.physics.reset();
-      else if (change || this.race.finished || this.race.countdown>0) { this.race.restart(change); this.repair(); }
+      else if (toggle) this.restart(false, !this.race.duel);
+      else if (change || this.race.finished || this.race.countdown>0) this.restart(change);
       else this.race.recover();
       this.snapRivals();
       this.particles?.reset();
@@ -539,10 +631,8 @@ export class Game {
       this.audio.muted = !this.audio.muted;
       this.hud.note(this.audio.muted ? 'Sound off' : 'Sound on');
     }
-    if (this.input.consume('song')) this.audio.music?.next();
-    if (this.input.consume('music')) this.audio.music?.toggle();
-    if (this.input.consume('louder')) this.audio.music?.turn(.1);
-    if (this.input.consume('quieter')) this.audio.music?.turn(-.1);
+    if (this.input.consume('song')) this.audio.nextSong();
+    if (this.input.consume('music')) this.audio.toggleMusic();
     if (this.input.consume('carLouder')) this.audio.turn(.1);
     if (this.input.consume('carQuieter')) this.audio.turn(-.1);
     if (this.input.consume('weather')) this.changeWeather();
@@ -619,10 +709,23 @@ function interpolate(a: CarSnapshot, b: CarSnapshot, t: number, out: CarSnapshot
   out.wheelSpin = a.wheelSpin + angleDelta(a.wheelSpin, b.wheelSpin) * t;
   out.speed = lerp(a.speed, b.speed, t);
   out.deck = lerp(a.deck, b.deck, t);
+  out.free = b.free;
+  out.y = lerp(a.y, b.y, t);
+  out.tip = lerp(a.tip, b.tip, t);
+  out.lean = lerp(a.lean, b.lean, t);
   for (let i = 0; i < 4; i++) out.travel[i] = lerp(a.travel[i], b.travel[i], t);
 }
 
-function alignToRoad(object: THREE.Object3D,s: CarSnapshot) {
+const middle = new THREE.Vector3();
+/** Put a car on the road, or wherever it is flying or lying. */
+function standCar(object: THREE.Object3D,s: CarSnapshot) {
+  if (s.free) {
+    // It turns about its middle, not about the patch of road it used to stand on.
+    object.rotation.set(s.tip,s.yaw,s.lean,'YXZ');
+    middle.set(0,MIDDLE,0).applyEuler(object.rotation);
+    object.position.set(s.x-middle.x,s.y+MIDDLE-middle.y,s.z-middle.z);
+    return;
+  }
   object.position.y = streetHeight(s.x,s.z);
   object.rotation.set(streetPitch(s.x,s.z,s.yaw),s.yaw,streetRoll(s.x,s.z,s.yaw),'YXZ');
 }

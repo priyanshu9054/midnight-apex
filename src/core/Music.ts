@@ -1,4 +1,4 @@
-import { clamp01, damp } from '../util/math';
+import { damp } from '../util/math';
 
 interface Song {
   title: string;
@@ -21,6 +21,8 @@ function shuffled<T>(list: readonly T[]): T[] {
 const STORE = 'midnight-apex.music';
 /** Loudness of the game's own tracks, in dB. */
 const LOUDNESS = -14;
+/** How loud the music is against the cars. */
+const VOLUME = .7 ** 1.6;
 /** Where the song was when the player moved to another screen, so that it carries on there. */
 const PLACE = 'midnight-apex.song';
 /** Seconds of build-up to keep ahead of the beat when a long introduction is skipped. */
@@ -54,25 +56,25 @@ export interface MusicState {
   /** Muted by the player, or the tab is in the background. */
   silent: boolean;
   paused: boolean;
+  /** Share of its loudness the music keeps while something else has the stage. All of it unless said otherwise. */
+  under?: number;
 }
 
 /** The soundtrack. Songs stream from disk, and carry on from one screen to the next. */
 export class Music {
-  /** Called with a line to show the player. */
-  onNote?: (text: string) => void;
+  /** Called with the song and whether it plays, whenever either changes. */
+  onSong?: (title: string, on: boolean) => void;
   private readonly element = new Audio();
   private readonly gain: GainNode;
   private songs: Song[] = [];
   private index = -1;
   private failures = 0;
   private level = 0;
-  private volume = .7;
   private on = true;
 
   constructor(private readonly context: AudioContext, out: AudioNode) {
     try {
       const saved = JSON.parse(localStorage.getItem(STORE) ?? '{}');
-      if (Number.isFinite(saved.volume)) this.volume = clamp01(saved.volume);
       if (typeof saved.on === 'boolean') this.on = saved.on;
     } catch { /* private windows may refuse storage */ }
     this.gain = context.createGain();
@@ -120,22 +122,22 @@ export class Music {
     this.index = (this.index + 1) % this.songs.length;
     this.element.src = this.songs[this.index].url;
     void study(this.songs[(this.index + 1) % this.songs.length]);
-    if (this.on) { this.play(); this.announce(); }
+    if (this.on) this.play();
+    this.announce();
+  }
+
+  /** Asked for by the player: whoever wants another song wants to hear it. */
+  skip(): void {
+    if (!this.on) { this.on = true; this.save(); }
+    this.next();
   }
 
   /** Show what is playing. */
-  announce(): void { if (this.on && this.songs[this.index]) this.onNote?.(`♪  ${this.songs[this.index].title}`); }
+  announce(): void { if (this.songs[this.index]) this.onSong?.(this.songs[this.index].title, this.on); }
 
   toggle(): void {
     this.on = !this.on;
-    this.onNote?.(this.on ? `♪  ${this.songs[this.index]?.title ?? 'Music on'}` : 'Music off');
-    this.save();
-  }
-
-  turn(by: number): void {
-    this.volume = clamp01(Math.round((this.volume + by) * 10) / 10);
-    if (by > 0) this.on = true;
-    this.onNote?.(`Music ${Math.round(this.volume * 100)}%`);
+    this.announce();
     this.save();
   }
 
@@ -143,7 +145,7 @@ export class Music {
     const quiet = s.silent || !this.on;
     this.level = damp(this.level, quiet ? 0 : s.paused ? .5 : 1, 5, dt);
     const t = this.context.currentTime;
-    this.gain.gain.setTargetAtTime(this.volume ** 1.6 * this.level * 1.1 * (this.songs[this.index]?.level ?? 1), t, .03);
+    this.gain.gain.setTargetAtTime(VOLUME * this.level * (s.under ?? 1) * 1.1 * (this.songs[this.index]?.level ?? 1), t, .03);
     // Stop the stream once it has faded, and pick it up from the same bar later.
     if (quiet && this.level < .01) { if (!this.element.paused) this.element.pause(); }
     else if (!quiet && this.element.paused && this.element.src && !this.element.ended && !this.element.error) this.play();
@@ -157,6 +159,6 @@ export class Music {
   }
 
   private save(): void {
-    try { localStorage.setItem(STORE, JSON.stringify({ volume: this.volume, on: this.on })); } catch { /* not worth telling anyone */ }
+    try { localStorage.setItem(STORE, JSON.stringify({ on: this.on })); } catch { /* not worth telling anyone */ }
   }
 }

@@ -1,0 +1,7 @@
+Two standalone point-to-point duels. Terminal 47 uses a measured quarter mile and Kiri Pass uses a descending mountain road. Existing circuits retain their grid, event choices and weather. Test both with the existing race simulator, then drive in Chrome and capture images for the menu.
+
+Both courses are playable from the five-track menu. Desktop and phone menu captures reviewed. Chrome verified a full Terminal 47 run (11.019 s), four splits, finish screen and retry, plus the opening and driving on Kiri Pass. All five tracks passed sim:race, including extra random fields on both new roads. TypeScript and production build passed with the Vite chunk-size warning. The local server is on 127.0.0.1:5194. The menu images in public/tracks are real game renders.
+
+Kiri Pass scenery update. The course and driving physics are unchanged. A layered mountain sky, animated fog, mixed forest, nine spectator pullouts and a summit parking area now surround the course. The scene uses 69 parked cars and 366 spectators in total. Medium and high quality have a slope-following wet-road mirror. Low uses the cheaper specular and light effects.
+
+Chrome captured the grid, approach, turn and valley in artifacts/kiri. An automated drive through the first hairpin ran near 60 fps in the test session. The full simulation finished without a reset or impact. Typecheck and production build passed, with Vite's existing large chunk warning.

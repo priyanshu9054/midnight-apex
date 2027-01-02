@@ -26,6 +26,11 @@ export interface CarSnapshot {
   speed: number;
   /** Height of the road the car is on, for maps where roads cross. */
   deck: number;
+  /** In the air, or a wreck: it lies as `y`, `tip` and `lean` say instead of standing on the road. */
+  free: boolean;
+  y: number;
+  tip: number;
+  lean: number;
   /** Suspension compression at each wheel in metres: FL, FR, RL, RR. */
   travel: [number, number, number, number];
 }
@@ -51,8 +56,13 @@ export interface CollisionWorld {
   sight?(ax: number, az: number, bx: number, bz: number, level?: number): number;
 }
 
+/** How a race can end before the finish. */
+export type Wreck = 'fall' | 'train';
+
 const TWO_PI = Math.PI * 2;
 const G = 9.81;
+/** Height of a car's middle above its wheels' contact with the road. */
+export const MIDDLE = .55;
 /** Left is +X in car space, so the front left wheel is index 0. */
 const SIDE = [1, -1, 1, -1];
 
@@ -118,9 +128,21 @@ export class CarPhysics {
   driftEnds = 0;
   driftWon = 0;
   rearGripMul = 1;
+  /** What a rival's own strength adds: shares of the engine's pull, of the tyres' hold and of the nitro a slide earns. Always 1 for the player. */
+  pull = 1;
+  hold = 1;
+  bottle = 1;
   frontLoad = 0.5;
   rearLoad = 0.5;
   lastImpact = 0;
+  /** Metres of air under the wheels, on tracks where a car can leave the ground, how long it has been up there and its speed upwards. */
+  lift = 0;
+  airTime = 0;
+  vy = 0;
+  /** How hard the last landing was, 0 to 1, dying away. */
+  thump = 0;
+  /** What ended this car's race. From then on it only tumbles. */
+  wrecked?: Wreck;
   /** The last real knock: where on the body it landed (left, ahead), how hard, whether it was a wall, and how many there have been. */
   readonly blow = { x: 0, z: 0, force: 0, wall: false, count: 0 };
   private sinceBlow = 1;
@@ -131,6 +153,8 @@ export class CarPhysics {
   blowoff = 0;
   /** How far past its limit each tyre is, 0 to 1. Feeds smoke, marks and squeal. */
   readonly slip = [0, 0, 0, 0];
+  /** How much rubber each tyre is leaving on the road, 0 to 1: when it slides, and when it is braked right up to its limit. */
+  readonly rub = [0, 0, 0, 0];
   /** Vertical load on each tyre in newtons. */
   readonly load = [0, 0, 0, 0];
   readonly travel: [number, number, number, number] = [0, 0, 0, 0];
@@ -161,6 +185,14 @@ export class CarPhysics {
   private aLatTyres = 0;
   private readonly squash = [0, 0, 0, 0];
   private wheelSpin = 0;
+  /** Height of the wheels above sea level, and how the car is tipped (nose down positive) and leans (left side up positive), while it is off the road. */
+  private altitude = 0;
+  private tip = 0;
+  private lean = 0;
+  private tipRate = 0;
+  private leanRate = 0;
+  /** The last landing is still being ridden out. */
+  private landing = 0;
   private readonly contact = { nx: 0, nz: 0, depth: 0 };
 
   setSpawn(x: number, z: number, yaw: number): void {
@@ -187,7 +219,11 @@ export class CarPhysics {
     this.driftScore = this.driftCombo = this.driftTimer = this.driftDir = this.driftAngle = this.driftEnds = this.driftWon = 0;
     this.heave = this.pitch = this.roll = this.heaveVel = this.pitchVel = this.rollVel = 0;
     this.frontLoad = this.rearLoad = .5;
+    this.lift = this.airTime = this.vy = this.thump = this.tip = this.lean = this.tipRate = this.leanRate = this.landing = 0;
+    this.altitude = this.deck;
+    this.wrecked = undefined;
     this.slip.fill(0);
+    this.rub.fill(0);
     this.squash.fill(0);
     this.travel.fill(0);
     for (let i = 0; i < 4; i++) this.load[i] = this.staticLoad(i);
@@ -210,6 +246,10 @@ export class CarPhysics {
     out.wheelSpin = this.wheelSpin;
     out.speed = this.speed;
     out.deck = this.deck;
+    out.free = !!this.wrecked || this.lift > 0 || this.landing > 0;
+    out.y = this.altitude;
+    out.tip = this.tip;
+    out.lean = this.lean;
     for (let i = 0; i < 4; i++) out.travel[i] = clamp(this.travel[i], -b.wheelTravel, b.wheelTravel);
     return out;
   }
@@ -275,6 +315,9 @@ export class CarPhysics {
     this.updateBody(dt, 0, throttle * clamp01(this.rpm / limiter) * .55 * Math.sin(this.rpm * .02));
   }
 
+  /** Turn the wheels as they would over so many metres, for a car that is moved by hand. */
+  coast(metres: number): void { this.wheelSpin += metres / this.spec.tyreRadius; }
+
   step(dt: number, input: DriverInput, world: CollisionWorld | null): void {
     const spec = this.spec, eng = live.engine, st = live.steering, gr = live.grip;
     const throttle = clamp01(input.throttle), brake = clamp01(input.brake);
@@ -306,6 +349,8 @@ export class CarPhysics {
     // ---- nitro
     const wantNitro = input.nitro && this.nitroCharge > (this.nitroActive ? 0 : live.nitro.minToEngage);
     if (wantNitro && !this.nitroActive) this.backfire = .2;
+    // The bottle shuts, and what is left of the gas goes off in the pipes.
+    const shut = !wantNitro && this.nitroActive && this.nitroBlend > .5;
     this.nitroActive = wantNitro;
     this.nitroBlend = moveTowards(this.nitroBlend, wantNitro ? 1 : 0, dt / Math.max(wantNitro ? live.nitro.spoolUp : live.nitro.spoolDown, 1e-4));
     if (wantNitro) this.nitroCharge = Math.max(0, this.nitroCharge - live.nitro.drainPerSecond * dt);
@@ -318,7 +363,8 @@ export class CarPhysics {
     this.blowoff = Math.max(0, this.blowoff - dt * 3.4);
     this.backfire = Math.max(0, this.backfire - dt);
     // Unburnt fuel pops in the pipes on a closed throttle at high revs.
-    this.popTimer = lifted ? .75 : Math.max(0, this.popTimer - dt);
+    this.popTimer = lifted ? .75 : shut ? .6 : Math.max(0, this.popTimer - dt);
+    if (shut) this.backfire = .16;
     if (this.popTimer > 0 && this.rpm > spec.shiftUp * .55 && this.backfire <= 0 && Math.random() < dt * 7) this.backfire = .075;
     this.onThrottle = throttle;
     const pressure = throttle * smoothstep(1500, 3900, this.rpm);
@@ -332,7 +378,7 @@ export class CarPhysics {
       const cut = this.shiftCutTimer > 0 ? eng.shiftCutMul : 1;
       const hitLimiter = this.rpm > spec.limiter ? 0 : 1;
       const air = .46 + .54 * this.boost;
-      const torque = torqueAt(spec, this.rpm) * eng.powerScale * air * lerp(1, eng.nitroTorque, this.nitroBlend);
+      const torque = torqueAt(spec, this.rpm) * eng.powerScale * this.pull * air * lerp(1, eng.nitroTorque, this.nitroBlend);
       wheelForce = throttle * torque * ratio * eng.driveline / spec.tyreRadius * cut * hitLimiter;
     }
     if (throttle < .05 && !reversing && this.gear > 0) {
@@ -344,7 +390,7 @@ export class CarPhysics {
     const a = spec.frontAxle, b = spec.rearAxle, base = a + b;
     const downforce = .5 * 1.2 * eng.liftArea * this.speed * this.speed;
     const vRef = Math.max(this.speed, 2.5);
-    const surface = gr.surfaceGrip * this.traction;
+    const surface = gr.surfaceGrip * this.traction * this.hold;
     const rearSlipNow = Math.max(this.slip[2], this.slip[3]);
     // Active split: the AWD cars send torque forward the moment the back lets go.
     // It leaves the back alone while the driver is holding a slide on the throttle.
@@ -360,6 +406,7 @@ export class CarPhysics {
     // At parking speed slip angles mean nothing: moving off, either way, with the wheel turned must not feel like dragging an anchor.
     const scrub = reversing ? smoothstep(eng.reverseMaxSpeed * .5, eng.reverseMaxSpeed, this.speed) : smoothstep(1.5, 7, this.speed);
     let forceLong = 0, forceLat = 0, moment = 0, front = 0, rear = 0;
+    const flying = this.lift > .05;
     const cosSteer = Math.cos(this.steerAngle), sinSteer = Math.sin(this.steerAngle);
     for (let i = 0; i < 4; i++) {
       const isFront = i < 2;
@@ -412,7 +459,10 @@ export class CarPhysics {
       forceLat += fy;
       moment += fy * lz - fx * lx;
       const lateralSlip = clamp01((Math.abs(alpha) / peak - 1.15) * .55) * clamp01(this.speed / 6);
-      this.slip[i] += (Math.max(spin * clamp01(.35 + this.speed / 4), lateralSlip) - this.slip[i]) * (1 - Math.exp(-14 * dt));
+      this.slip[i] += ((flying ? 0 : Math.max(spin * clamp01(.35 + this.speed / 4), lateralSlip)) - this.slip[i]) * (1 - Math.exp(-14 * dt));
+      // A tyre held just short of locking still scrubs rubber off, the more the harder it is pressed down. For show only.
+      const scrubbed = brakeForce ? smoothstep(.70, .97, Math.abs(stop) / capacity) * smoothstep(3, 9, this.speed) * (isFront ? .85 : .6) : 0;
+      this.rub[i] += ((flying ? 0 : Math.max(this.slip[i], scrubbed)) - this.rub[i]) * (1 - Math.exp(-20 * dt));
     }
     const total = Math.max(1, front + rear);
     this.frontLoad = front / total;
@@ -511,7 +561,7 @@ export class CarPhysics {
   private resolveCollision(world: CollisionWorld): void {
     const ch = live.chassis, col = live.collision;
     for (let iter = 0; iter < 3; iter++) {
-      if (!world.resolve(this.x, this.z, this.yaw, ch.halfLength, ch.halfWidth, this.contact, this.deck)) break;
+      if (!world.resolve(this.x, this.z, this.yaw, ch.halfLength, ch.halfWidth, this.contact, this.deck + this.lift)) break;
       const { nx, nz, depth } = this.contact;
       this.x += nx * (depth + col.separationBias);
       this.z += nz * (depth + col.separationBias);
@@ -599,7 +649,7 @@ export class CarPhysics {
       const quality = angle > d.sweetFrom && angle < d.sweetTo ? 1 : .4;
       this.driftCombo = Math.min(5, 1 + this.driftTimer * .45);
       this.driftScore += quality * this.speed * this.driftCombo * dt * 3.2;
-      this.nitroCharge = Math.min(live.nitro.capacity, this.nitroCharge + d.nitroPerSecond * quality * dt);
+      this.nitroCharge = Math.min(live.nitro.capacity, this.nitroCharge + d.nitroPerSecond * quality * this.bottle * dt);
       this.driftRest = d.linkTime;
       // A brush along the rail is forgiven, a hit is not.
       if (this.lastImpact > .5) this.endDrift(false);
@@ -619,8 +669,112 @@ export class CarPhysics {
     this.driftDir = this.driftScore = this.driftCombo = this.driftTimer = 0;
   }
 
-  addNearMiss(): void {
-    this.nitroCharge = Math.min(live.nitro.capacity, this.nitroCharge + live.drift.nitroPerNearMiss);
+  /** `worth` is how brave it was: 1 for an ordinary one. */
+  addNearMiss(worth = 1): void {
+    this.nitroCharge = Math.min(live.nitro.capacity, this.nitroCharge + live.drift.nitroPerNearMiss * worth);
+  }
+
+  /**
+   * For tracks with something to jump off: stay on the ground, whose height under the car is `floor`, or leave it where it
+   * falls away faster than a car can follow. Returns how fast the car came down when it lands, 0 otherwise.
+   */
+  follow(dt: number, floor: number): number {
+    this.thump = Math.max(0, this.thump - dt * 3.2);
+    this.landing = Math.max(0, this.landing - dt);
+    const up = this.lift > 0, vy = this.vy - G * dt, y = this.altitude + vy * dt;
+    if (y > floor + (up ? 0 : .015)) {
+      this.vy = vy;
+      this.altitude = y;
+      this.lift = y - floor;
+      this.airTime += dt;
+      // The nose follows the way the car is flying, a little late.
+      const aim = clamp(-Math.atan2(vy, Math.max(8, this.vLong)), -.35, .4);
+      this.tip += (aim - this.tip) * (1 - Math.exp(-1.5 * dt));
+      return 0;
+    }
+    const climb = up ? this.slope * this.vLong : (floor - this.altitude) / dt, down = up ? climb - vy : 0, flown = this.airTime;
+    // Uneven joints in the road must not throw a car about, so the speed it leaves with is an average.
+    this.vy = up ? climb : lerp(this.vy, clamp(climb, -14, 14), .35);
+    this.altitude = floor;
+    this.lift = this.airTime = 0;
+    this.tip += (-Math.atan(this.slope) - this.tip) * (1 - Math.exp(-(this.landing > 0 ? 11 : 30) * dt));
+    if (flown < .12) return 0;
+    const hard = clamp01((down - 1) / 11);
+    this.landing = .4;
+    this.thump = Math.max(this.thump, .25 + .75 * hard);
+    this.heaveVel = -Math.min(1.5, down * .2);
+    this.vx *= 1 - .07 * hard;
+    this.vz *= 1 - .07 * hard;
+    return down;
+  }
+
+  /** The end of this car's race. It leaves with the speed given, turning over as it goes. */
+  wreck(how: Wreck, speed: { x: number; y: number; z: number }, turn: { tip: number; lean: number; yaw: number }): void {
+    if (!this.lift) this.altitude = this.deck;
+    this.wrecked = how;
+    this.vx = speed.x; this.vy = speed.y; this.vz = speed.z;
+    this.tipRate = turn.tip; this.leanRate = turn.lean; this.yawRate = turn.yaw;
+    this.tip = -Math.atan(this.slope);
+    this.lift = Math.max(this.lift, .1);
+    this.onThrottle = this.boost = this.draft = this.slide = this.driftDir = this.driftAngle = 0;
+    this.nitroActive = false;
+    this.driftScore = this.driftCombo = 0;
+    this.slip.fill(0);
+    this.rub.fill(0);
+  }
+
+  /** How high its wheels are, wherever it is flying or lying. */
+  get height() { return this.altitude; }
+
+  /** A wreck falls, bounces off the ground below and rolls until it has had enough. */
+  tumble(dt: number, floor: (x: number, z: number) => number): void {
+    this.lastImpact = Math.max(0, this.lastImpact - dt * 4);
+    this.sinceBlow += dt;
+    this.nitroBlend = moveTowards(this.nitroBlend, 0, dt * 3);
+    this.backfire = Math.max(0, this.backfire - dt);
+    this.rpm = Math.max(0, this.rpm - this.rpm * 1.4 * dt);
+    this.vy -= G * dt;
+    this.x += this.vx * dt; this.z += this.vz * dt; this.altitude += this.vy * dt;
+    this.yaw += this.yawRate * dt; this.tip += this.tipRate * dt; this.lean += this.leanRate * dt;
+    this.wheelSpin = (this.wheelSpin + this.speed / this.spec.tyreRadius * dt * .6) % TWO_PI;
+    // How far the lowest corner hangs below the car's middle, the way it lies now.
+    const ct = Math.cos(this.tip), reach = MIDDLE * Math.abs(ct * Math.cos(this.lean)) + .88 * Math.abs(ct * Math.sin(this.lean)) + 1.9 * Math.abs(Math.sin(this.tip));
+    const ground = floor(this.x, this.z), under = this.altitude + MIDDLE - reach - ground;
+    this.lift = Math.max(.1, this.altitude - ground);
+    if (under < 0) {
+      this.altitude -= under;
+      const e = .9, sx = (floor(this.x + e, this.z) - floor(this.x - e, this.z)) / (2 * e), sz = (floor(this.x, this.z + e) - floor(this.x, this.z - e)) / (2 * e);
+      const n = 1 / Math.hypot(sx, 1, sz), nx = -sx * n, nz = -sz * n, into = this.vx * nx + this.vy * n + this.vz * nz;
+      if (into < 0) {
+        // Take out the speed into the ground, give a third of it back, and scrape along.
+        const hit = -into, bite = hit > 1.2 ? .84 : Math.exp(-1.7 * dt);
+        this.vx = (this.vx - nx * into) * bite + nx * hit * .32;
+        this.vy = (this.vy - n * into) * bite + n * hit * .32;
+        this.vz = (this.vz - nz * into) * bite + nz * hit * .32;
+        if (hit > 2.2) {
+          const force = clamp01(hit / 13), s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+          this.lastImpact = Math.max(this.lastImpact, force);
+          this.struck(-Math.sign(this.vx * c - this.vz * s || 1) * c, Math.sign(this.vx * c - this.vz * s || 1) * s, Math.max(.3, force), true);
+          // Rolling the way it is going, as far as the knock lets it.
+          const along = this.vx * s + this.vz * c, across = this.vx * c - this.vz * s;
+          this.tipRate = this.tipRate * .55 + along * .16;
+          this.leanRate = this.leanRate * .5 - across * .42;
+          this.yawRate *= .6;
+        }
+      }
+      if (Math.hypot(this.vx, this.vy, this.vz) < 3.2) {
+        // Nearly done: it comes to rest on its wheels or its roof.
+        const rest = (now: number, to: number) => (to - now) * (1 - Math.exp(-5 * dt)), still = Math.exp(-4 * dt);
+        this.lean += rest(this.lean, Math.round(this.lean / Math.PI) * Math.PI);
+        this.tip += rest(this.tip, Math.round(this.tip / TWO_PI) * TWO_PI + Math.atan(-(sx * Math.sin(this.yaw) + sz * Math.cos(this.yaw))));
+        this.tipRate *= still; this.leanRate *= still; this.yawRate *= still; this.vx *= still; this.vz *= still;
+      }
+    }
+    const limit = Math.exp(-.12 * dt);
+    this.tipRate = clamp(this.tipRate, -7, 7) * limit; this.leanRate = clamp(this.leanRate, -9, 9) * limit; this.yawRate = clamp(this.yawRate, -4, 4) * limit;
+    this.speed = Math.hypot(this.vx, this.vz);
+    this.vLong = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
+    this.vLat = this.slipAngle = 0;
   }
 
   /**
@@ -630,6 +784,14 @@ export class CarPhysics {
   private updateBody(dt: number, aLong: number, aSide: number): void {
     const { mass, frontAxle: a, rearAxle: b, track, comHeight, ride } = this.spec;
     const body = live.body;
+    if (this.lift > .05) {
+      // Nothing to stand on: the wheels hang down and carry no weight.
+      const ease = 1 - Math.exp(-9 * dt);
+      for (let i = 0; i < 4; i++) { this.load[i] = 0; this.squash[i] += (-.085 - this.squash[i]) * ease; this.travel[i] = this.squash[i]; }
+      this.heave += (.05 - this.heave) * ease; this.pitch -= this.pitch * ease; this.roll -= this.roll * ease;
+      this.heaveVel = this.pitchVel = this.rollVel = 0;
+      return;
+    }
     const omega = TWO_PI * ride * body.stiffness;
     const share = mass / 4;
     const k = share * omega * omega;

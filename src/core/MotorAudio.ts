@@ -17,6 +17,7 @@ export interface SoundState {
   race?: Race;
   events: readonly RaceEvent[];
   camera: THREE.Camera;
+  crowdCenters?: readonly THREE.Vector3[];
   paused: boolean;
   /** Nobody is listening: the tab is in the background. */
   hidden: boolean;
@@ -36,7 +37,8 @@ export interface SoundState {
  */
 export class MotorAudio {
   muted = false;
-  music?: Music;
+  private music?: Music;
+  private listener?: (title: string, on: boolean) => void;
   /** How loud the cars and the street are, 0 to 1. The player's choice is kept. */
   private volume = .7;
   /** Set before the first key press; the music is built with the rest. */
@@ -61,7 +63,7 @@ export class MotorAudio {
       Mix.create(context).then(mix => {
         this.mix = mix;
         this.music = new Music(context, mix.output);
-        this.music.onNote = text => this.onNote?.(text);
+        this.music.onSong = (title, on) => this.listener?.(title, on);
       }).catch(error => console.warn('[audio] unavailable', error));
     };
     window.addEventListener('keydown', unlock);
@@ -78,15 +80,18 @@ export class MotorAudio {
     if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.code) {
-      case 'KeyJ': this.music?.toggle(); break;
-      case 'KeyN': this.music?.next(); break;
-      case 'BracketRight': this.music?.turn(.1); break;
-      case 'BracketLeft': this.music?.turn(-.1); break;
+      case 'KeyJ': this.toggleMusic(); break;
+      case 'KeyN': this.nextSong(); break;
       case 'KeyF': this.muted = !this.muted; break;
     }
   };
 
-  /** Turn the cars up or down; the music has its own volume. */
+  /** Told what is playing now, and again whenever that changes. */
+  set onSong(listen: (title: string, on: boolean) => void) { this.listener = listen; this.music?.announce(); }
+  nextSong(): void { this.music?.skip(); }
+  toggleMusic(): void { this.music?.toggle(); }
+
+  /** Turn the cars up or down. */
   turn(by: number): void {
     this.volume = clamp01(Math.round((this.volume + by) * 10) / 10);
     this.onNote?.(`Car sound ${Math.round(this.volume * 100)}%`);
@@ -98,10 +103,9 @@ export class MotorAudio {
       clearInterval(this.lounge);
       this.lounge = 0;
       window.removeEventListener('keydown', this.onKey);
-      this.music?.announce();
     }
     this.mix?.update(state, this.muted || state.paused || state.hidden, this.volume);
-    this.music?.update(dt, { silent: this.muted || state.hidden, paused: state.paused });
+    this.music?.update(dt, { silent: this.muted || state.hidden, paused: state.paused, under: state.paused ? 1 : this.mix?.under });
   }
 }
 
@@ -114,6 +118,10 @@ export class Mix {
   readonly output: AudioNode;
   private readonly master: GainNode;
   private readonly world: GainNode;
+  /** Everybody and everything that is not the player's car. */
+  private readonly street: GainNode;
+  /** Share of its loudness left to the music right now. */
+  under = 1;
   /** Everything the player's own car does to the air. Open only while it moves under power. */
   private readonly own: GainNode;
   private readonly glass: BiquadFilterNode;
@@ -121,12 +129,12 @@ export class Mix {
   private readonly noise: AudioBuffer;
   private readonly player: Voice;
   private rivals: Voice[] = [];
-  private readonly loops: Record<'road' | 'spray' | 'wind' | 'jet' | 'jetLow' | 'hiss' | 'skid' | 'scrape', Loop>;
+  private readonly loops: Record<'train' | 'road' | 'spray' | 'wind' | 'jet' | 'jetLow' | 'hiss' | 'skid' | 'scrape', Loop>;
   private readonly whistle: { osc: OscillatorNode[]; level: GainNode };
   private readonly squeal: { osc: OscillatorNode[]; level: GainNode; filter: BiquadFilterNode };
   private readonly whine: { osc: OscillatorNode; level: GainNode };
   private stands: { at: THREE.Vector3; pan: PannerNode; level: GainNode }[] = [];
-  private readonly seen = { gear: 1, impact: 0, nitro: false, blowoff: 0, count: 9, crash: 0, gas: -9, splash: 0 };
+  private readonly seen = { gear: 1, impact: 0, nitro: false, blowoff: 0, count: 9, crash: 0, gas: -9, splash: 0, boost: -9, bell: 0, joint: 0, due: 99 };
   private readonly eye = new THREE.Vector3();
   private readonly ahead = new THREE.Vector3();
 
@@ -153,6 +161,8 @@ export class Mix {
     this.glass.connect(this.master);
     this.world = c.createGain();
     this.world.connect(this.glass);
+    this.street = c.createGain();
+    this.street.connect(this.world);
     this.own = c.createGain();
     this.own.gain.value = 0;
     this.own.connect(this.world);
@@ -170,7 +180,7 @@ export class Mix {
     this.loops = {
       road: this.loop('lowpass', 240, .5), spray: this.loop('highpass', 3200, .4), wind: this.loop('bandpass', 700, .5),
       jet: this.loop('bandpass', 1500, .7), jetLow: this.loop('lowpass', 190, .8), hiss: this.loop('bandpass', 6200, 1.1),
-      skid: this.loop('bandpass', 1500, 1.4), scrape: this.loop('bandpass', 2600, 2.2, this.world),
+      skid: this.loop('bandpass', 1500, 1.4), train: this.loop('lowpass', 150, .9, this.street), scrape: this.loop('bandpass', 2600, 2.2, this.world),
     };
     this.whistle = this.stack('sine', 2);
     const whine = this.stack('triangle', 1);
@@ -218,7 +228,7 @@ export class Mix {
     gain.gain.value = 0;
     node.connect(gain);
     const pan = spatial ? this.panner(5, 1.15) : undefined;
-    if (pan) gain.connect(pan).connect(this.world);
+    if (pan) gain.connect(pan).connect(this.street);
     else gain.connect(this.own);
     const p = (name: string) => node.parameters.get(name)!;
     return { node, gain, pan, rpm: p('rpm'), load: p('load'), boost: p('boost'), on: p('on'), popped: 0 };
@@ -254,7 +264,7 @@ export class Mix {
       source.buffer = buffer;
       source.loop = true;
       level.gain.value = 0;
-      source.connect(level).connect(pan).connect(this.world);
+      source.connect(level).connect(pan).connect(this.street);
       source.start(0, offset);
       place(pan.positionX, x); place(pan.positionY, y); place(pan.positionZ, z);
       this.stands.push({ at: new THREE.Vector3(x, y, z), pan, level });
@@ -263,8 +273,11 @@ export class Mix {
 
   // ---------------------------------------------------------------- one-shots
 
-  private burst(o: { hz: number; to?: number; q?: number; type?: BiquadFilterType; attack?: number; seconds: number; level: number; flutter?: number; own?: boolean }): void {
-    const c = this.context, t = c.currentTime, into = o.own ? this.own : this.world;
+  /** `side` is where it is heard: 1 on the left, -1 on the right. */
+  private burst(o: { hz: number; to?: number; q?: number; type?: BiquadFilterType; attack?: number; seconds: number; level: number; flutter?: number; own?: boolean; side?: number }): void {
+    const c = this.context, t = c.currentTime;
+    let into: AudioNode = o.own ? this.own : this.world;
+    if (o.side) { const pan = c.createStereoPanner(); pan.pan.value = -.75 * o.side; pan.connect(into); into = pan; }
     const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain();
     source.buffer = this.noise;
     filter.type = o.type ?? 'bandpass';
@@ -314,8 +327,46 @@ export class Mix {
     for (const hz of [413, 687, 1129, 1873]) this.tone(hz * (.93 + Math.random() * .14), .10 + .28 * f, .055 * f, .004, 'square', .97);
   }
 
-  private announce(event: RaceEvent): void {
+  private announce(event: RaceEvent, race?: Race): void {
     switch (event) {
+      case 'near': {
+        // Air squeezed between two cars, on the side it happened, and a note that climbs with the chain.
+        const side = race?.close.side ?? 0, chain = Math.min(6, race?.close.chain ?? 1);
+        this.burst({ hz: 2600, to: 300, q: .7, attack: .03, seconds: .42, level: .55, side });
+        this.burst({ hz: 190, to: 90, type: 'lowpass', attack: .02, seconds: .26, level: .5, side });
+        this.tone(740 * 2 ** ((chain - 1) * 2 / 12), .16, .07);
+        break;
+      }
+      case 'honk':
+        // Two notes, falling as the car goes by.
+        for (const hz of [415, 523]) this.tone(hz, .75, .05, 0, 'sawtooth', .86);
+        break;
+      case 'land': {
+        // Tyres and springs take the weight, then everything loose in the car.
+        const hard = race?.drivers[0].car.thump ?? .6;
+        this.burst({ hz: 420, to: 70, type: 'lowpass', seconds: .3, level: .7 + .8 * hard });
+        this.tone(66, .3, .3 + .4 * hard, 0, 'sine', .5);
+        this.burst({ hz: 2300, to: 1100, q: 1.6, attack: .03, seconds: .22, level: .18 + .3 * hard });
+        break;
+      }
+      case 'snap':
+        // A wooden arm breaks across the bonnet.
+        this.burst({ hz: 2900, to: 620, q: 1.1, seconds: .13, level: .9 });
+        this.tone(340, .07, .22, 0, 'square', .5);
+        this.burst({ hz: 1300, to: 800, q: 3, attack: .06, seconds: .4, level: .3 });
+        break;
+      case 'wreck':
+        this.crash(1);
+        this.tone(41, 1.1, .7, .02, 'sine', .6);
+        this.burst({ hz: 700, to: 90, type: 'lowpass', attack: .05, seconds: 1.5, level: .8 });
+        break;
+      case 'rail':
+        this.burst({ hz: 480, to: 130, q: .85, seconds: .16, level: .48 });
+        for (const delay of [0, .054]) this.tone(117, .125, .26, delay, 'triangle', .49);
+        break;
+      case 'rush':
+        this.burst({ hz: 1800, to: 340, q: .8, seconds: .34, level: .26 });
+        break;
       case 'launch': this.tone(880, .16, .10); this.tone(1318, .3, .10, .08); break;
       case 'checkpoint': this.tone(988, .10, .09); this.tone(1480, .24, .09, .07); break;
       case 'lap': [784, 988, 1175].forEach((hz, i) => this.tone(hz, .26, .10, i * .08)); break;
@@ -341,7 +392,7 @@ export class Mix {
     const load = car.onThrottle, gas = load > .08 || car.nitroActive, rolling = clamp01((car.speed - .5) / 2);
     if (gas) seen.gas = t;
     // The last three seconds before the lights go out belong to the engines and the crowd.
-    const start = race && race.countdown > 0 && race.countdown < 3.2 ? 1 : 0;
+    const start = race && race.countdown > 0 && race.countdown < (race.duel ? READY : 3.2) ? 1 : 0;
     const live = (t - seen.gas < .22 && rolling > 0 && !race?.finished) || (!!start && gas);
     to(this.own.gain, live ? Math.max(rolling, start * .8) : 0, live ? .05 : .09);
 
@@ -367,21 +418,33 @@ export class Mix {
     if (live && car.nitroActive && !seen.nitro) {
       this.burst({ own: true, hz: 420, to: 5200, q: .6, attack: .05, seconds: .5, level: .5 });
       this.tone(62, .4, .5, 0, 'sine', .6);
+      // The hit in the chest, an octave under the rest. A bottle that only coughs does not get one.
+      if (t - seen.boost > 1.2) { this.tone(47, .62, .62, .015, 'sine', .7); seen.boost = t; }
     }
+    if (live && !car.nitroActive && seen.nitro && car.nitroBlend > .5) {
+      // The bottle shuts: the turbo chatters, and the street comes back with a rush of air.
+      this.burst({ own: true, hz: 4600, to: 1500, q: .9, attack: .012, seconds: .48, level: .30, flutter: 29 });
+      this.burst({ own: true, hz: 380, to: 1250, q: .5, attack: .16, seconds: .62, level: .20 });
+    }
+    // For three tenths of a second there is nothing in the world but the bottle; then the rest of it returns.
+    const hush = .22 + .78 * clamp01((t - seen.boost - .3) / .35);
+    to(this.street.gain, hush, .035);
+    // The music leaves the last three seconds before the start to the engines.
+    this.under = race && race.mode !== 'roam' && race.countdown > 0 && race.countdown <= 3.1 ? .07 : .35 + .65 * (hush - .22) / .78;
     to(this.loops.jet.level.gain, .20 * car.nitroBlend, .06);
     to(this.loops.jetLow.level.gain, .8 * car.nitroBlend, .06);
 
     // ---- rubber, water and air
     const speed = clamp01(car.speed / 70), slide = Math.max(...car.slip), grip = clamp01((slide - .26) * 1.5) * clamp01(car.speed / 4);
     const wander = Math.sin(t * 23) * .5 + Math.sin(t * 37.7) * .5;
-    to(this.loops.road.level.gain, .10 * speed ** .6 + (car.traction < .8 ? .5 * speed : 0), .06);
+    to(this.loops.road.level.gain, hush * (.10 * speed ** .6 + (car.traction < .8 ? .5 * speed : 0)), .06);
     to(this.loops.road.filter.frequency, 170 + 420 * speed, .06);
     const splash = s.splash ?? 0;
     to(this.loops.spray.level.gain, .060 * speed ** 1.2 + .34 * splash, splash > seen.splash ? .015 : .09);
     if (splash > .35 && seen.splash < .12) this.burst({ hz: 1700, to: 500, q: .5, attack: .012, seconds: .34, level: .34 * splash });
     seen.splash = splash;
     if (s.shatter) for (const hz of [2900, 4300, 5900, 7600]) { this.burst({ hz: hz * (.9 + Math.random() * .2), q: 9, seconds: .10 + Math.random() * .25, level: .5 }); this.tone(hz * (.9 + Math.random() * .2), .12 + Math.random() * .2, .03, Math.random() * .09, 'sine', .98); }
-    to(this.loops.wind.level.gain, .30 * speed ** 2.3, .1);
+    to(this.loops.wind.level.gain, hush * (.30 + .14 * car.nitroBlend) * speed ** 2.3, hush < 1 ? .05 : .1);
     to(this.loops.wind.filter.frequency, 420 + 1100 * speed + 60 * Math.sin(t * 1.7), .1);
     to(this.loops.skid.level.gain, .30 * grip, .05);
     to(this.loops.skid.filter.frequency, 900 + 900 * speed + 120 * wander, .04);
@@ -409,10 +472,14 @@ export class Mix {
     }
     if (!race) return;
 
-    if (!this.rivals.length) this.rivals = race.drivers.slice(1).map((d, i) =>
+    if (!this.rivals.length) this.rivals = race.garage.slice(1).map((d, i) =>
       this.voice(d.car.spec.cylinders, [.0066, .0052, .0049, .0056, .0074, .0051, .0058][i % 7], .8 + (i % 3) * .3, true));
     this.rivals.forEach((r, i) => {
-      const other = race.drivers[i + 1].car, dx = other.x - this.eye.x, dz = other.z - this.eye.z, d = Math.hypot(dx, dz) || 1;
+      const entry = race.garage[i + 1];
+      if (!race.drivers.includes(entry) || race.mode === 'roam') {
+        to(r.on, 0); to(r.gain.gain, 0); return;
+      }
+      const other = entry.car, dx = other.x - this.eye.x, dz = other.z - this.eye.z, d = Math.hypot(dx, dz) || 1;
       // Only cars that are close and under way. Waiting on the grid they leave it to the music.
       const near = d < EARSHOT && (other.speed > .5 || !!start) && !race.finished;
       to(r.on, near ? 1 : 0, .05);
@@ -422,7 +489,7 @@ export class Mix {
       to(r.rpm, Math.max(700, other.rpm) * clamp(343 / (343 + closing), .8, 1.25), .02);
       to(r.load, other.onThrottle, .03);
       to(r.boost, other.boost, .06);
-      to(r.gain.gain, (.42 + .2 * other.onThrottle) * clamp01((EARSHOT - d) / FADE) * Math.max(clamp01(other.speed / 3), start * (.25 + .75 * other.onThrottle)), .06);
+      to(r.gain.gain, ((race.duel ? .65 : .42) + .2 * other.onThrottle) * clamp01((EARSHOT - d) / FADE) * Math.max(clamp01(other.speed / 3), start * (.25 + .75 * other.onThrottle)), .06);
       standAt(other.deck);
       place(r.pan!.positionX, other.x); place(r.pan!.positionY, .5 + streetHeight(other.x, other.z)); place(r.pan!.positionZ, other.z);
       if (other.backfire > r.popped + .02) r.node.port.postMessage(.4 + Math.random() * .4);
@@ -432,13 +499,56 @@ export class Mix {
     const count = Math.ceil(race.countdown);
     if (count !== seen.count && race.countdown < READY) {
       if (count > 0 && count <= 3) this.tone(520, .20, .2, 0, 'square');
-      if (count === 0 && seen.count > 0) { this.tone(1040, .6, .22, 0, 'square'); this.tone(1560, .5, .09); }
+      if (count === 0 && seen.count > 0) { this.tone(1040, .6, .22, 0, 'square'); this.tone(1560, .5, .09); this.tone(52, .8, .6, 0, 'sine', .62); }
     }
     seen.count = count;
     // The crowd is for driving past, not for waiting in front of.
-    const hype = race.finished ? 0 : Math.max((race.countdown > -7 ? 1.15 : .7) * rolling, start * 1.25);
-    for (const stand of this.stands) to(stand.level.gain, .62 * hype * (.86 + .14 * Math.sin(t * .8 + stand.at.z)), .5);
-    s.events.forEach(event => this.announce(event));
+    const hype = race.finished ? 0 : Math.max(race.alongside ? 1.5 : 0, (race.countdown > -7 ? 1.15 : .7) * rolling, start * 1.25);
+    // Reuse the two distant grid voices at the nearest overlook.
+    // The original grid positions return automatically on a restart.
+    const centers=s.crowdCenters;
+    const nearest=centers?.length && race.along>90 ? centers.reduce((a,b)=>
+      a.distanceToSquared(this.eye)<b.distanceToSquared(this.eye)?a:b) : undefined;
+    this.stands.forEach((stand,i)=>{
+      let energy=hype;
+      if(centers && i%2){
+        const [x,y,z]=Mix.stands[i];
+        if(nearest){
+          stand.at.copy(nearest);
+          stand.at.x+=i===1 ? -2 : 2;
+          energy*=1.35+Math.min(.8,Math.abs(car.slipAngle)*2);
+        }else stand.at.set(x,y,z);
+        place(stand.pan.positionX,stand.at.x);place(stand.pan.positionY,stand.at.y);place(stand.pan.positionZ,stand.at.z);
+      }
+      to(stand.level.gain,.62*energy*(.86+.14*Math.sin(t*.8+stand.at.z)),.5);
+    });
+    s.events.forEach(event => this.announce(event, race));
+    this.railway(race);
+  }
+
+  /** The bell at the crossing, and the train: its horn from far away, its weight from near. */
+  private railway(race: Race): void {
+    const train = race.venue.crossing?.train, t = this.context.currentTime, seen = this.seen;
+    if (!train || race.countdown > 0) { this.loops.train.level.gain.setTargetAtTime(0, t, .1); return; }
+    const { line } = train, x = this.eye.x - line.x, z = this.eye.z - line.z, here = x * line.dx + z * line.dz, beside = x * line.dz - z * line.dx;
+    const carry = (d: number, far: number) => clamp01(1 - d / far) ** 1.6, bell = carry(Math.hypot(x, z), 260);
+    if (train.closing && bell > .01 && t > seen.bell) {
+      seen.bell = t + .36;
+      for (const [hz, level] of [[1180, .11], [1764, .05], [2950, .03]]) this.tone(hz, .34, level * bell, 0, 'sine', .995);
+    }
+    // Two long, a short and a long, the last as it reaches the road.
+    for (const [due, long] of [[6, 1.1], [4.4, 1.1], [2.8, .4], [2, 1.9]]) if (seen.due > due && train.due <= due && seen.due - train.due < 1) {
+      const near = carry(Math.hypot(here - train.head, beside), 560);
+      if (near > .01) for (const hz of [277, 330, 392, 494]) this.tone(hz, long, .06 * near, 0, 'sawtooth', .985);
+    }
+    seen.due = train.due;
+    const ahead = clamp(here, train.head - train.length, train.head), gone = clamp(here, train.leaving - train.length, train.leaving);
+    const near = carry(Math.hypot(Math.min(Math.abs(here - ahead), Math.abs(here - gone)), beside), 170);
+    this.loops.train.level.gain.setTargetAtTime(1.1 * near, t, .1);
+    if (near > .25 && t > seen.joint) {
+      seen.joint = t + .62;
+      for (const delay of [0, .085]) this.tone(104, .1, .2 * near, delay, 'triangle', .6);
+    }
   }
 }
 

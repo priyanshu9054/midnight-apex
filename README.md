@@ -1,19 +1,45 @@
 # Midnight Apex
 
-A night street race in the browser: pick one of twelve cars and race seven
+A night street race in the browser: pick one of twelve cars and race up to seven
 rivals on wet asphalt, under neon, with nitro and drifting. Built with Vite,
 TypeScript and three.js.
 
 The game opens on a start screen: type your name the first time, pick a track from its
 picture, then choose a car in the garage. The name shows in the running order and the
 results; `C` on the start screen changes it, and it is only kept in your browser.
-`H` brings you back to the tracks, `V` to the garage, and `G` jumps straight to the
+`H` brings you back to the tracks, `V` to the garage, and `G` during a race jumps straight to the
 next track.
 
 The start screen also sets how good your rivals are: Easy, Medium or Hard, with `L` or a
 click. On Easy they brake early, use less throttle, make more mistakes and wait for you when they get
-away. On Hard every rival is at full pace. The road and your own car are the same at every
+away. On Hard every rival is at full pace, their strengths count in full, and they fight: they lean on you, hit you from behind
+and close the door. What a shove does to you does not cost you the bonus for a clean race. The road and your own car are the same at every
 level, and the game remembers your choice.
+
+Next to it you set how many cars line up, from two to eight, with `G` or a click. It is eight unless you change it, and it goes for every track.
+
+Each rival is better than the rest at one thing, and the list on the grid says what:
+
+| Known for | Who |
+| --- | --- |
+| Straights: pulls harder | Kai, Idris, Dax |
+| Corners: more grip, later on the brakes | Reina, Jun, Yuki |
+| Drifts: goes sideways, and earns nitro by it | Nico, Tess |
+| Finishes: gets faster towards the end | Mika |
+| Blocks: always where you want to go | Alex |
+| Fights: shoves first | Leon, Sol |
+| To beat: nearly everything at once | Marlow, in the black Charger |
+
+Marlow is in every race on Hard, starts near the front and wins most of them. Finishing ahead of him pays extra.
+
+The thirteen rivals talk to you and remember you. One of them has a word on the grid and one after the finish, and what
+they say follows how your last race went: who beat whom, whether it was close, and whether you ran into them. The results
+show your record against each. When there was nothing in it they ask for a rematch: press `X` for a duel with them. They keep
+asking for three races, turn up again if you come back another day, and beating them pays extra.
+
+Every race you finish earns reputation: more for a better place, better rivals, driving clean, near misses and drifts, and for getting
+ahead of somebody who beat you last time. It never goes down. Six ranks run from Unknown to Legend, and the start screen shows
+yours. Nothing is locked behind it. All of this is kept in your browser only.
 
 In the garage you choose the car, one of 15 paints, and plain paint or one of seven
 sets of graphics. Nine cars also have a signature look of their own, and the Charger,
@@ -25,7 +51,11 @@ Six of the cars are tuned Japanese street cars. The others are visitors: a 1970 
 a 1969 Charger Daytona, a 1967 Mustang fastback, a Lykan HyperSport, an S2000 and an Eclipse. Thirteen
 rivals share them out, and seven turn up for each race, so the grid is different every time.
 
-- **Bayside**, the night city: a 1.48 km lap with a three-lap circuit and a one-way sprint.
+- **Bayside**, the night city: a 1.48 km lap with a three-lap circuit, a one-way
+  sprint, and a **traffic race**: two laps against three rivals with taxis, vans and trucks going both ways.
+  Japan keeps left, so the cars on your right are coming towards you. Pass one within about a metre
+  without touching it for a near miss, which refills the nitro: more when it is oncoming, and more again
+  when you chain them. They are spaced so that there is a gap to aim for. Easy has fewer cars about, Hard has more.
 - **Aoba Island**, open country by day: one 5.7 km stage over hills, coast, a village
   and an earth road, with corner callouts, plus free drive with no rivals or clock.
   `T` changes the weather: clear evening, heavy rain, northern lights, morning.
@@ -33,6 +63,15 @@ rivals share them out, and seven turn up for each race, so the grid is different
   garage, runs 550 m flat out, turns back through a dockyard, climbs over its own straight
   on a 1.2 km bridge and sweeps down again. A warehouse in the dockyard is a narrow way
   through: 74 m shorter, 8.5 m wide. Two-lap races, or free drive.
+
+- **Terminal 47**, Los Angeles at golden hour: a 3.4 km lap around the container port with a railway across it. Lights, bells
+  and barriers give a few seconds' warning, then a freight train comes through. Wait for it, beat it, or take the ramp beside
+  the road and fly over it. Being hit by it ends your race. The quarter mile is still there with `B`: one opponent over a measured 402.336 m. The time slip records 60 ft, 330 ft, the eighth mile, 1,000 ft and finish speed. Try manual shifts with `M`, `E` and `Q`.
+- **Kiri Pass**, Japan by moonlight: 3.8 km over a mountain, the first half up to a gate at the top and the second half down the other side.
+  In the danger zones there is no rail on the valley side, and that includes the outside of four of the nine hairpins. Red lamps, a painted edge and a warning show where. Go over the edge and your race
+  is over, and now and then a rival does.
+
+Run `npm run sim:race -- port` and `npm run sim:race -- pass` to test the two courses, and add `drag` for the quarter mile or `drivers=4` for a smaller grid.
 
 The MAP button on screen, or `Tab`, opens a map of the whole track while you drive: where you
 are and which way you face, every rival by name, the next bend, the shortcut, the way round and a scale.
@@ -57,17 +96,18 @@ Other scripts:
 ```bash
 npm run build        # typecheck + production build
 npm run sim          # headless check of acceleration, braking, cornering and drifting
-npm run sim:race     # headless eight-car race with nobody at the wheel (add -- and any of: island, arena, a car such as supra, a number for other rivals,
+npm run sim:race     # headless eight-car race with nobody at the wheel (add -- and any of: island, arena, a car such as supra, a number for other rivals, traffic, duel,
                      # easy, medium or hard, and learner, regular or expert to put such a player in your car)
+npm run check:rivals # what the rivals say, what they remember, and what a race is worth
 npm run check:arena  # measures Harbor Eight: lengths, widths, bends, gaps, walls, bridge clearance
 node art/scripts/make_music.mjs  # re-render the soundtrack (macOS)
 node tools/smoke.mjs # drives the game in real Chrome, screenshots to shots/
 ```
 
 URL options: `?quality=low|medium|high` (default `high`) and
-`?scene=street|island|arena|track`, which skips the start screen and the garage and uses
+`?scene=street|island|arena|port|pass|track`, which skips the start screen and the garage and uses
 your last car. `?level=easy|medium|hard` sets the rivals for one visit. The test track is the
-controlled environment used to measure handling; the other three are the game.
+controlled environment used to measure handling; the other five are the game.
 
 ## Controls
 
@@ -84,18 +124,20 @@ controlled environment used to measure handling; the other three are the game.
 | Shift down / up | `Q` / `E` | — |
 | Reset car, or restart before the start and after the finish | `R` | Back |
 | Map of the whole track | `Tab` | D-pad up |
-| Switch event: circuit / sprint on Bayside, race / free drive on the other two | `B` | — |
+| Switch event: circuit / sprint / traffic on Bayside, race / free drive on Aoba Island and Harbor Eight | `B` | — |
 | Change your name on the start screen | `C`, or click it | — |
 | Choose a track on the start screen | `←` `→` or `A` `D`, then `Enter`, or the mouse | Left stick or D-pad, then A |
 | How good the rivals are, on the start screen | `L`, or the mouse | X / Y |
+| How many drivers, on the start screen | `G`, or the mouse | Shoulder buttons |
 | Garage: car, paint, graphics | `←` `→`, `↑` `↓`, `X`, or the mouse | Left stick or D-pad, X / Y |
 | Garage: turn the car, drive, back to the tracks | drag, `Enter`, `Esc` | Right stick, A, B |
 | Back to the start screen, or to the garage | `H`, `V` | — |
-| Next track | `G` | — |
+| Next track, during a race | `G` | — |
+| Toggle a duel on the three multi-event tracks before or after a race, against whoever asked for a rematch if somebody did | `X` | — |
 | Change the weather: four kinds on the island; clear night, heavy rain and northern lights in the city and the docks | `T`, or the button over the map | — |
 | Pause | `Esc` | Start |
 | All sound on / off | `F` | — |
-| Music on / off, next song, volume | `J`, `N`, `[` `]` | — |
+| Music on / off, next song | `J`, `N`, or the buttons beside the song's name | — |
 | Car sound volume | `-` `=` | — |
 | Tuning panel | `` ` `` | — |
 
@@ -132,6 +174,11 @@ src/
   core/
     Game.ts            fixed 120 Hz physics loop with render interpolation
     Race.ts, roster.ts countdown, laps, positions and the AI drivers
+    Traffic.ts         the ordinary cars, near misses, and how rivals find a gap
+    Railway.ts         the train at Terminal 47: when it comes, the barriers, and what it hits
+    grid.ts            how many cars line up
+    talk.ts            what each rival says, and when
+    standing.ts        your record against each of them, rematches, reputation and ranks
     level.ts           Easy, Medium and Hard: what each changes about the rivals
     driver.ts          the player's name
     Renderer.ts        quality presets and film grade
@@ -158,8 +205,9 @@ src/
     buildings.ts, shopGlass.ts, cityTextures.ts  blocks, shop interiors, signs
     facades.ts          balconies, fins and lit rooms on the building fronts
     dressing.ts, RaceGrid.ts, Crowd.ts, parked.ts  street furniture and people
+    TrafficFleet.ts    the ordinary cars as you see them, the van and the truck among them
     dockyard.ts, expressway.ts  the port, viaduct and tunnel
-    Particles.ts       smoke, spray, sparks and skid marks
+    Particles.ts       smoke, spray, sparks and the marks tyres leave when they brake hard or slide
     People.ts          the ready-made people: bodies, recorded motion and how they are posed
     clutter.ts, graffiti.ts, drips.ts  what people leave about, paint on walls, leaks
     streetlife.ts      where all that goes in the city
@@ -207,8 +255,8 @@ braking, cornering and power, torque reaches the axles according to the car's
 drivetrain, and a tyre asked to do two things at once does each less well.
 While the tyres grip, an assist keeps the nose within a few degrees of the car's path and
 leaves some of the brakes' share of grip for turning. Starting a drift switches that off
-and hands the angle to the driver. Rivals drive the same physics as you, balance their
-own drifts, and never get extra power.
+and hands the angle to the driver. Rivals drive the same physics as you and balance their
+own drifts. What each is good at comes on top, as a share of pull, grip or nitro in `roster.ts`.
 
 ### Rendering
 

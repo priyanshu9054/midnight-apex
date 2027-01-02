@@ -1,7 +1,7 @@
 #menu {
   --edge: clamp(16px, 3vw, 56px);
   /* How far the slanted sides lean past the top and bottom of the screen. */
-  --lean: 7.1vh;
+  --lean: 4.4vh;
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -29,6 +29,10 @@
 }
 #menu h1 { font-size: 2.1em; line-height: 1; letter-spacing: .02em; }
 #menu header p { font-size: 1.25em; color: #dce6f5; }
+
+/* The song hangs under the name of the game. */
+#menu .song { position: absolute; z-index: 3; top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.7em); left: var(--edge); transition: opacity .3s; }
+#menu.naming .song { opacity: 0; pointer-events: none; }
 
 /* The driver's name sits in the header; on a first visit it has the screen to itself. */
 #menu .driver {
@@ -64,6 +68,10 @@
 #menu .driver input:hover, #menu .driver input:focus { background: #0a2436e6; }
 #menu .driver input:focus { box-shadow: 0 0 0 2px #41dfff; }
 #menu .driver button { display: none; }
+/* Rank and reputation hang under the name, wherever that is. */
+#menu .driver .known { position: absolute; top: calc(100% + .25em); left: 0; margin: 0; white-space: nowrap; font-size: 1.02em; color: #dce6f5; text-transform: none; }
+#menu .driver .known b { margin-left: .6em; color: #ffcd2e; }
+#menu.naming .driver .known { display: none; }
 #menu.naming .driver { top: 38%; flex-wrap: wrap; justify-content: center; width: min(90vw, 24em); gap: .5em 1em; }
 #menu.naming .driver label { flex-basis: 100%; text-align: center; font-size: 1.3em; }
 #menu.naming .driver input { width: 100%; max-width: none; padding: .2em .5em .26em; font-size: clamp(26px, 2.4em, 64px); text-align: center; }
@@ -80,15 +88,20 @@
 }
 #menu.naming .driver button:hover, #menu.naming .driver button:focus-visible { background: #fff; outline: none; }
 #menu.naming .tracks .track img { filter: brightness(.22) saturate(.6); }
-#menu.naming .about, #menu.naming footer, #menu.naming .level { opacity: 0; }
-#menu.naming .level { pointer-events: none; }
+#menu.naming .about, #menu.naming footer, #menu.naming .rules { opacity: 0; }
+#menu.naming .rules { pointer-events: none; }
 
-/* How good the rivals are, under the prompt on the right. */
-#menu .level {
+/* How good the rivals are and how many line up, under the prompt on the right. */
+#menu .rules {
   position: absolute;
   z-index: 3;
   top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.5em);
   right: var(--edge);
+  display: grid;
+  justify-items: end;
+  gap: .55em;
+}
+#menu .level {
   display: grid;
   grid-template-columns: auto auto;
   align-items: center;
@@ -104,6 +117,7 @@
 #menu .level input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 #menu .level label span { display: block; padding: .34em 1em .38em; background: #030810c9; color: #dce6f5; font-size: 1.1em; transition: background .2s, color .2s; }
 #menu .level label:hover span { background: #12374be6; }
+#menu .count label span { min-width: 2.05em; padding-inline: .3em; text-align: center; font-variant-numeric: tabular-nums; }
 #menu .level input:checked + span { background: #41dfff; color: #04121b; text-shadow: none; }
 #menu .level input:focus-visible + span { box-shadow: 0 0 0 2px #05060d, 0 0 0 4px #fff; }
 #menu .level p { grid-column: 1 / -1; justify-self: end; color: #dce6f5; text-transform: none; }
@@ -126,10 +140,10 @@
   text-align: left;
   cursor: pointer;
   outline: none;
-  transform: skewX(-8deg);
+  transform: skewX(-5deg);
   transition: flex-grow .5s cubic-bezier(.2, .75, .2, 1);
 }
-#menu .track.on { flex-grow: 1.55; }
+#menu .track.on { flex-grow: 2.25; }
 #menu .track img {
   position: absolute;
   top: 0;
@@ -138,7 +152,7 @@
   height: 100%;
   object-fit: cover;
   object-position: var(--focus) 50%;
-  transform: skewX(8deg);
+  transform: skewX(5deg);
   filter: brightness(.5) saturate(.75);
   transition: filter .4s;
 }
@@ -172,7 +186,7 @@
   left: calc(var(--edge) + .6em);
   right: calc(var(--lean) + var(--edge));
   bottom: max(calc(var(--edge) + 2.6em), env(safe-area-inset-bottom));
-  transform: skewX(8deg);
+  transform: skewX(5deg);
   display: grid;
   gap: .5em;
   justify-items: start;
@@ -189,6 +203,8 @@
 #menu .title i { font-size: .46em; color: #ff5aa6; vertical-align: .12em; }
 #menu .track:nth-child(2) .title i { color: #ffc53d; }
 #menu .track:nth-child(3) .title i { color: #58d6ff; }
+#menu .track:nth-child(4) .title i { color: #ff9957; }
+#menu .track:nth-child(5) .title i { color: #a7c8ff; }
 #menu .facts { display: flex; flex-wrap: wrap; gap: .2em 1.5em; font-size: 1.2em; }
 #menu .go { margin-top: .5em; font-size: 1.35em; text-transform: uppercase; color: #41dfff; opacity: 0; transition: opacity .3s; }
 #menu .on .go { opacity: 1; }
@@ -235,41 +251,49 @@
 #menu.chosen .track.off { flex-grow: 0; }
 #menu.chosen .tracks { gap: 0; }
 #menu.chosen .track .about { left: calc(1.56 * var(--lean) + var(--edge)); }
-#menu.chosen header p, #menu.chosen .level, #menu.chosen .driver, #menu.chosen footer, #menu.chosen .track.off .about, #menu.chosen .go { opacity: 0; }
+#menu.chosen header p, #menu.chosen .song, #menu.chosen .rules, #menu.chosen .driver, #menu.chosen footer, #menu.chosen .track.off .about, #menu.chosen .go { opacity: 0; }
 #menu.chosen .loading { opacity: 1; }
 
 @media (hover: none) {
   #menu footer, #menu .go kbd { display: none; }
   /* Big enough for a thumb. */
   #menu .level label span { padding: .72em 1.15em .76em; }
+  #menu .count label span { min-width: 2.5em; padding-inline: .2em; }
 }
 
 /* Tall screens stack the tracks. */
-@media (max-aspect-ratio: 1/1) {
+@media (aspect-ratio <= 1/1) {
   #menu { --lean: 0px; }
   #menu .tracks { flex-direction: column; inset: 0; }
+  #menu:not(.chosen):not(.naming) .tracks { top: calc(var(--edge) + 13.9em); gap: 3px; }
   #menu .track, #menu .track img, #menu .about { transform: none; }
-  #menu .about { bottom: calc(var(--edge) + .6em); }
+  #menu .about { bottom: .85em; gap: .32em; }
+  #menu .track:not(.on) .about > :not(.title) { display: none; }
   #menu .track .about, #menu .track:first-child .about { left: var(--edge); }
-  #menu .track:last-child .about { bottom: calc(var(--edge) + 2.4em); }
-  #menu .track::after { inset: 25% 0 0; }
-  #menu .title { font-size: clamp(30px, 10vw, 76px); }
+  #menu .track::after { inset: 0; }
+  #menu .title { font-size: clamp(17px, min(6vw, 3.4vh), 40px); }
+  #menu .track.on .title { font-size: clamp(23px, min(9vw, 5vh), 66px); }
+  #menu .facts { font-size: 1.05em; gap: .25em .85em; }
+  #menu:not(.chosen) footer { display: none; }
+  #menu.chosen .about { bottom: 4em; }
+  #menu .go { display: none; }
 }
 /* Side by side, only the chosen track is wide enough for everything; the others keep their name. */
-@media (min-aspect-ratio: 1/1) {
-  #menu .about { grid-template-columns: minmax(0, 1fr); }
-  #menu .title { font-size: clamp(19px, 2.3vw, 60px); transition: font-size .5s cubic-bezier(.2, .75, .2, 1); }
-  #menu .title i { display: block; margin-top: .25em; font-size: max(.46em, 13px); }
+@media (aspect-ratio > 1/1) {
+  #menu .about { grid-template-columns: minmax(0, 1fr); left: 1.45vw; right: 1.25vw; }
+  #menu .track:first-child .about { left: calc(1.72 * var(--lean) + 1.45vw); }
+  #menu .title { font-size: clamp(14px, 2.15vw, 60px); white-space: normal; transition: font-size .5s cubic-bezier(.2, .75, .2, 1); }
+  #menu .title i { display: block; margin-top: .25em; font-size: max(.46em, 12px); }
   #menu .track.on .title, #menu.chosen .track .title { font-size: clamp(28px, min(3.7vw, 9vh), 92px); }
-  #menu .mood, #menu .facts { opacity: 0; white-space: nowrap; transition: opacity .3s; }
-  #menu .facts { flex-wrap: nowrap; }
-  #menu .track.on .mood, #menu .track.on .facts { opacity: 1; white-space: normal; flex-wrap: wrap; }
+  #menu .track:not(.on) .about > :not(.title) { display: none; }
+  #menu .facts { gap: .2em 1em; }
 }
 /* No room between the title and the prompt: the name goes under them. */
 @media (max-width: 760px) {
   #menu .driver { top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.4em); left: var(--edge); transform: none; }
   #menu.naming .driver { top: 30%; left: 50%; transform: translateX(-50%); }
-  #menu .level { top: calc(max(var(--edge), env(safe-area-inset-top)) + 5.6em); left: var(--edge); right: auto; }
+  #menu .song { top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.2em); left: auto; right: var(--edge); }
+  #menu .rules { top: calc(max(var(--edge), env(safe-area-inset-top)) + 5.6em); left: var(--edge); right: auto; justify-items: start; }
   #menu .level p { justify-self: start; }
 }
 @media (max-height: 430px) {
@@ -277,7 +301,36 @@
   #menu .mood, #menu .go { display: none; }
   #menu header { padding-bottom: 2em; }
   #menu .level p { display: none; }
-  #menu .level { top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.1em); }
+  #menu .rules { top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.1em); left: auto; right: var(--edge); justify-items: end; gap: .3em; }
+  #menu .level label span { padding: .4em .7em; }
+  #menu .count label span { min-width: 2.2em; padding-inline: .2em; }
+  #menu footer { display: none; }
+  #menu .about { bottom: var(--edge); }
+  #menu.chosen .about { bottom: 3em; }
+}
+@media (max-width: 540px) {
+  #menu .song .what { max-width: 5.5em; }
+  #menu h1 { font-size: 1.65em; }
+  #menu header p { font-size: 1em; }
+  #menu .level label span { padding: .5em .76em; }
+  #menu .count label span { min-width: 2.05em; padding-inline: .2em; }
+  #menu .mood { display: none; }
+}
+@media (1/1 < aspect-ratio < 4/3) {
+  /* Almost square windows have little room for the left edge of Bayside. */
+  #menu { --lean: 0px; }
+  #menu .track, #menu .track img, #menu .about { transform: none; }
+}
+@media (max-height: 480px) and (max-width: 540px) {
+  #menu .level legend, #menu .level p, #menu .ask { display: none; }
+  #menu .level label span { padding: .42em .48em; }
+  #menu .count label span { min-width: 1.7em; padding-inline: .1em; }
+  #menu:not(.naming) .driver { top: var(--edge); }
+  #menu:not(.naming) h1 { display: none; }
+  #menu .rules { top: calc(var(--edge) + 2.5em); left: var(--edge); right: auto; justify-items: start; }
+  #menu:not(.chosen):not(.naming) .tracks { top: calc(var(--edge) + 7.9em); }
+  #menu .about { bottom: .5em; }
+  #menu .facts { font-size: .85em; }
 }
 @media (prefers-reduced-motion: reduce) {
   #menu, #menu * , #menu *::before { transition: none !important; }

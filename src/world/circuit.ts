@@ -48,7 +48,7 @@ export function buildCircuit() {
   }
   const start = frameAt(frames, 70);
   return {
-    curve, length, frames, boulevardEnd, clearance, collision, start,
+    curve, length, frames, boulevardEnd, clearance, collision, start, traffic: true,
     spawn: { x: start.pos.x, z: start.pos.z, yaw: Math.atan2(start.tangent.x, start.tangent.z) },
   };
 }

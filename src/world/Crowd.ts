@@ -19,6 +19,7 @@ const WIDE = 1024;
  * recorded motion in the vertex shader. They watch the player go by, and what the player does gets them going.
  */
 export class Crowd {
+  private readonly excitement = { value: 0 };
   readonly mesh: THREE.BatchedMesh;
   readonly group = new THREE.Group();
   private readonly ids: number[][];
@@ -81,6 +82,7 @@ export class Crowd {
   update(dt: number, eye: THREE.Vector3, hype: number, show?: Show): void {
     peopleWatch.uTime.value += dt;
     this.hype += (hype - this.hype) * Math.min(1, dt * 2);
+    this.excitement.value += ((show?.thrill ?? 0) - this.excitement.value) * Math.min(1, dt * 5);
     if (show) peopleWatch.uFocus.value.set(show.x, show.y + .9, show.z);
     const { notes } = this;
     // Whoever is going over from one thing to another.
@@ -116,7 +118,7 @@ export class Crowd {
     const arms = clipOf('arms'), still = `a == ${clipOf('text')}`;
     return new THREE.ShaderMaterial({
       fog: true, side: THREE.DoubleSide,
-      uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), peopleUniforms(models), { uNotes: { value: this.picture } }),
+      uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), peopleUniforms(models), { uNotes: { value: this.picture }, uExcitement: this.excitement }),
       vertexShader: `
         #include <common>
         #include <batching_pars_vertex>
@@ -150,12 +152,15 @@ export class Crowd {
         #include <common>
         #include <fog_pars_fragment>
         ${shadeGLSL(hall)}
+        uniform vec3 uFocus;
+        uniform float uExcitement;
         varying vec2 vUv; varying vec3 vN, vWorld, vAhead; varying float vTall; flat varying vec4 vDye; flat varying vec2 vWho;
         void main() {
           vec3 n = normalize(vN) * (gl_FrontFacing ? 1. : -1.), eye = normalize(cameraPosition - vWorld), lit;
           if (vUv.x > 1.) {
             // A phone: dark, with the road on its screen, and now and then a flash.
-            float shot = step(.988, fract(sin(floor(uTime * 7. + vWho.y * 40.) * 12.9898 + vWho.y * 78.233) * 43758.5453));
+            float attention = (1. - smoothstep(12., 48., distance(vWorld, uFocus))) * uExcitement;
+            float shot = step(.988 - .055 * attention, fract(sin(floor(uTime * 7. + vWho.y * 40.) * 12.9898 + vWho.y * 78.233) * 43758.5453));
             vec2 s = (vUv - vec2(1.5, .5)) / vec2(.2, .9) + .5; float screen = step(vUv.x, 1.72);
             vec3 picture = mix(vec3(.10, .13, .20), vec3(.95, .55, .30), smoothstep(.30, .42, s.y) * smoothstep(.62, .46, s.y)) + vec3(.35, .6, 1.) * smoothstep(.55, .9, s.y) * .5;
             lit = mix(vec3(.012), picture * (gl_FrontFacing ? 1.1 : .0), screen) + vec3(1., .95, .9) * shot * (1. - screen) * max(0., dot(n, vAhead)) * 30.;

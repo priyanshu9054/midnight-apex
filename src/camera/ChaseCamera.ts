@@ -39,7 +39,7 @@ export class ChaseCamera {
   /** Impact as it was a frame ago. */
   private felt = 0;
   /** Lie of the land under the camera, smoothed. */
-  private readonly land = { set: false, height: 0, target: 0, pitch: 0 };
+  readonly land = { set: false, height: 0, target: 0, pitch: 0 };
   private stretch = 0;
   /** Share of the way from the car to where the camera wants to be that it may use. 1 in the open. */
   private room = 1;
@@ -47,6 +47,11 @@ export class ChaseCamera {
   sight?: (ax: number, az: number, bx: number, bz: number) => number;
   private tilt = 0;
   private time = 0;
+  /** How far the view is thrown back right now, 0 to 1, how long ago that began and how hard it was. */
+  private kick = 0;
+  private sinceKick = 9;
+  private kickShare = 0;
+  private boosted = 0;
   private readonly tmp = new THREE.Vector3();
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
@@ -57,7 +62,16 @@ export class ChaseCamera {
     return this.mode;
   }
 
+  /** Throw the view back for a moment: the nitro opening, or the lights going green. */
+  jolt(share: number): void {
+    this.sinceKick = 0;
+    this.kickShare = share;
+  }
+
   reset(snapshot: CarSnapshot): void {
+    this.leaving = false;
+    this.sinceKick = 9;
+    this.kick = this.boosted = 0;
     this.velocity.set(0, 0, 0);
     this.yaw = snapshot.yaw;
     this.room = 1;
@@ -79,6 +93,11 @@ export class ChaseCamera {
     this.knock = Math.max(damp(this.knock, 0, 6, dt), state.impact > this.felt + .05 ? state.impact : 0);
     this.felt = state.impact;
     this.tilt = damp(this.tilt, s.roll * .35 + Math.sin(state.slipAngle) * c.driftTilt, 5, dt);
+    // The bottle opens: thrown back in a tenth of a second, and caught again over the next one.
+    if (state.nitro > .02 && this.boosted <= .02 && this.sinceKick > .9) this.jolt(1);
+    this.boosted = state.nitro;
+    this.sinceKick += dt;
+    this.kick = this.kickShare * smoothstep(0, .13, this.sinceKick) * (1 - smoothstep(.22, 1.05, this.sinceKick));
 
     if (this.mode !== 'chase') {
       this.updateOnboard(dt, s, speedT, state);
@@ -92,7 +111,7 @@ export class ChaseCamera {
     // Weight on the camera: it falls behind under power and closes up under the brakes.
     const pull = clamp(state.aLong * c.accelLag, -.75, .7) + state.nitro * .55;
     this.stretch = damp(this.stretch, pull, state.nitro > .1 ? 5 : 3.2, dt);
-    const dist = c.distance + c.speedPullback * speedT + this.stretch;
+    const dist = c.distance + c.speedPullback * speedT + this.stretch + this.kick * c.kickBack;
     const sy = Math.sin(this.yaw);
     const cy = Math.cos(this.yaw);
 
@@ -156,7 +175,7 @@ export class ChaseCamera {
    * along the front row at wheel height, then up and over into the chase view.
    * `t` runs 0 to 1.
    */
-  introduction(s: CarSnapshot, t: number): void {
+  introduction(s: CarSnapshot, t: number, duel = false): void {
     const c = live.camera;
     const put = (x: number, y: number, z: number, tx: number, ty: number, tz: number, fov: number, roll = 0) => {
       const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
@@ -168,7 +187,16 @@ export class ChaseCamera {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     };
-    if (t < .34) {
+    if (duel && t < .66) {
+      // Both cars share the line. Track across their noses, then pull back behind the exhausts.
+      if (t < .34) {
+        const k = smoothstep(0, .34, t);
+        put(lerp(1.1, 3.3, k), .63, 5.5, lerp(1.9, 2.5, k), .72, .9, 58);
+      } else {
+        const k = smoothstep(.34, .66, t);
+        put(2.2, lerp(.42, 1.15, k), lerp(-4.8, -7, k), 2.2, .72, -.8, 54);
+      }
+    } else if (t < .34) {
       const k = smoothstep(-.1, 1.1, t / .34);
       put(lerp(-2.9, -1.5, k), lerp(.42, .62, k), lerp(4.4, 4.9, k), lerp(.2, -.1, k), .62, lerp(1.1, .4, k), 38, lerp(.05, .02, k));
     } else if (t < .66) {
@@ -180,6 +208,28 @@ export class ChaseCamera {
       put(lerp(3.2, 0, k), h, lerp(-10.5, -c.distance, k), 0, lerp(1.6, c.lookHeight, k), c.lookAhead, lerp(58, c.fovBase, k));
     }
   }
+
+  /** A wreck: the camera stops following where it is, rises a little and looks after the car as it goes. `time` is since it happened. */
+  watch(dt: number, s: CarSnapshot, time: number): void {
+    const { position } = this.camera;
+    if (!this.leaving) {
+      this.leaving = true;
+      this.pos.copy(position);
+      this.velocity.set(Math.sin(s.yaw), .25, Math.cos(s.yaw)).multiplyScalar(Math.min(16, s.speed * .55));
+      this.camera.getWorldDirection(this.look).multiplyScalar(8).add(position);
+    }
+    this.velocity.multiplyScalar(Math.exp(-2.4 * dt));
+    this.pos.addScaledVector(this.velocity, dt);
+    this.pos.y += dt * 1.1 * Math.exp(-time * .5);
+    position.copy(this.pos);
+    this.tmp.set(s.x, s.y + .7, s.z);
+    this.look.lerp(this.tmp, 1 - Math.exp(-9 * dt));
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(this.look);
+    const far = position.distanceTo(this.tmp);
+    this.setFov(dt, lerp(62, 26, smoothstep(9, 70, far)));
+  }
+  private leaving = false;
 
   /** Slow orbit behind the results sheet. */
   celebrate(dt: number, s: CarSnapshot, time: number): void {
@@ -249,8 +299,9 @@ export class ChaseCamera {
 
   private setFov(dt: number, target: number): void {
     this.fov = damp(this.fov, target, live.camera.fovLag, dt);
-    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
-      this.camera.fov = this.fov;
+    const wide = this.fov + this.kick * live.camera.kickFov;
+    if (Math.abs(this.camera.fov - wide) > 0.01) {
+      this.camera.fov = wide;
       this.camera.updateProjectionMatrix();
     }
   }

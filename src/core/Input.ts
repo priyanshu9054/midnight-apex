@@ -2,7 +2,7 @@ import { live } from '../config/tuning';
 import type { DriverInput } from '../car/CarPhysics';
 import { clamp01 } from '../util/math';
 
-export type ActionName = 'camera' | 'reset' | 'pause' | 'tuning' | 'mute' | 'manual' | 'upshift' | 'downshift' | 'event' | 'start' | 'song' | 'music' | 'louder' | 'quieter' | 'carLouder' | 'carQuieter' | 'weather' | 'map' | 'menu' | 'garage' | 'chart';
+export type ActionName = 'camera' | 'reset' | 'pause' | 'tuning' | 'mute' | 'manual' | 'upshift' | 'downshift' | 'duel' | 'event' | 'start' | 'song' | 'music' | 'carLouder' | 'carQuieter' | 'weather' | 'map' | 'menu' | 'garage' | 'chart';
 
 /**
  * Keyboard + gamepad. Raw axes only — the smoothing that gives the steering its
@@ -57,14 +57,13 @@ export class Input {
         e.preventDefault();
         break;
       case 'Enter': this.pressed.add('start'); break;
+      case 'KeyX': this.pressed.add('duel'); break;
       case 'KeyB': this.pressed.add('event'); break;
       case 'KeyM': this.pressed.add('manual'); break;
       case 'KeyE': this.pressed.add('upshift'); break;
       case 'KeyQ': this.pressed.add('downshift'); break;
       case 'KeyN': this.pressed.add('song'); break;
       case 'KeyJ': this.pressed.add('music'); break;
-      case 'BracketRight': this.pressed.add('louder'); break;
-      case 'BracketLeft': this.pressed.add('quieter'); break;
       case 'Equal': this.pressed.add('carLouder'); break;
       case 'Minus': this.pressed.add('carQuieter'); break;
       case 'KeyT': this.pressed.add('weather'); break;

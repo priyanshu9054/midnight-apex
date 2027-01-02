@@ -222,6 +222,9 @@ export const tuning = {
     fovBase: 49,
     fovMax: 88,
     fovLag: 3.0,
+    /** The jolt as the nitro opens: metres the camera is left behind, and degrees the view widens. */
+    kickBack: 0.62,
+    kickFov: 5.5,
     /** How much the view trembles, from 0: under nitro, at top speed and on loose ground. Felt rather than seen. */
     shakeNitro: 0.030,
     shakeSpeed: 0.026,

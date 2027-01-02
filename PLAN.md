@@ -12,11 +12,102 @@ amount of content.**
 ## Not built yet
 
 - Drift trial event, saved leaderboards
-- Civilian traffic
+- Everything from step 4 of the roadmap below
 - Screen-space reflections and ambient occlusion (planar mirror and baked
   shading are used instead)
 - Compressed textures: the art is drawn in code, so there are few files to
   compress
+
+## Roadmap: a city that feels alive
+
+Written 2 January 2027 from the "street culture" design notes, checked against what
+the game already has. In build order: each step is fun without the ones after it.
+
+| # | Step | State |
+| --- | --- | --- |
+| 1 | **Traffic races** on Bayside, with near misses that pay nitro | Built |
+| 2 | **Nitro and the start of a race** as events | Built |
+| 3 | **Rivals who remember you**: lines before and after a race, a record against each, reputation | Built |
+| – | **Two tracks made into places**: a railway crossing and a jump at Terminal 47, a mountain with open edges at Kiri Pass | Built |
+| – | **Rivals with strengths**, who fight on Hard, and one to beat | Built |
+| 4 | **Rolling starts**, side by side at 60 km/h and a horn | Next |
+| 5 | **Police** in traffic races | |
+| 6 | **Money and tuning** in the garage | |
+| 7 | **Free roam in the city** | Needs new roads |
+
+### 1. Traffic races (built)
+
+A third event on Bayside, after circuit and sprint: four racers, two laps, and ordinary
+cars, taxis, vans and trucks both ways. Circuit and sprint are untouched. `X` makes it a duel.
+
+- Everybody going one way drives at one speed, spaced so that no two are side by side, so there is a way through.
+  Only a wreck, and the queue behind it, can narrow it. A crash should feel like a mistake the player could have avoided.
+- Passing within 1.25 m at speed is a near miss: nitro, more for somebody oncoming, more again in a chain.
+- Whoever is hit slides, stops with the hazard lights on, and is gone once nobody can see.
+- Not in it yet: cars crossing at the side streets (they are closed off by barriers now), bins, signs
+  and boxes that fly in the city, and traffic on the other tracks.
+
+### 2. Nitro and the start (built)
+
+- Nitro: the street and the music drop away for three tenths of a second under a bass hit, the camera is thrown back and
+  caught again, and when it ends the turbo chatters, the exhaust pops and the noise rushes back.
+- Duels: the rival rolls up to the line beside you and holds the engine on its limiter. The music leaves the last three
+  seconds to the engines on every track. The starter with the flag was there already.
+
+### 3. Rivals who remember (built)
+
+- Each of the thirteen has thirteen lines in one voice (`talk.ts`). None names a place, an hour or a car, because any rival can turn up on
+  any track, and hands their car over when the player picks it.
+- `standing.ts` keeps wins and losses against each, whether you ran into them, and who wants a rematch. It knows nothing of the page, so
+  `npm run check:rivals` can test it.
+- A rematch is asked for when two cars finish within 0.2 to 0.6 s, depending on how long the race was.
+- Reputation is shown and ranked but opens nothing yet. All twelve cars can be driven today, and taking some away would feel like a loss, so
+  whatever it opens should be new: an event, a paint, a rival who only races somebody with a name.
+- Not in it: words during a race.
+
+### Two tracks made into places (built)
+
+- Terminal 47 is a lap laid out after the Los Angeles harbor drag strip, with the quarter mile inside it. The train is the only thing that
+  ends a race there. It gives the same warning every time, and rivals decide for themselves whether to wait, gamble or jump.
+- Kiri Pass climbs, then falls. The valley side has a rail, except in the danger zones, where it has nothing. Four of the nine hairpins are open
+  on the outside too: two on the way up, where braking late takes you over, and two on the way down, where running wide does. About every second race loses a rival over the side.
+- Every race takes two to eight cars.
+
+### Rivals with strengths (built)
+
+- What somebody is good at is real: more pull, more grip, or nitro from sliding (`roster.ts`). It counts for a tenth on Easy, a fifth on
+  Medium and in full on Hard, so Medium stays as fair as it was.
+- Nobody shoves in the first bend, in the air, near the railway, or where it would end in the valley.
+- Measured over about 120 simulated races on Hard, Marlow wins about four in five against somebody as fast as the best rivals, and nearly
+  all against an ordinary driver. Kiri Pass is where he is easiest to beat: a little over half.
+
+### 4. Rolling starts
+
+For duels on Bayside and Kiri Pass. Needs a hold on both cars' speed up to the horn, and a false-start rule.
+
+### 5. Police
+
+One patrol car that joins a traffic race after a crash or a long near-miss chain, drives the same physics as everybody else, and
+gives up when it loses sight of you. Comes after traffic because it needs the same way of finding gaps.
+An escape event follows if the chase is fun by itself.
+
+### 6. Money and tuning
+
+Stages for engine, tyres, brakes and weight that change the numbers in `specs.ts`, so that they are felt and not only shown.
+Rivals have to be matched to the result or the races stop being close. Pink slips belong here, once a car can be lost.
+
+### 7. Free roam in the city
+
+The largest step by far. Bayside is one walled loop of 1.5 km, so this means building streets, not switching something on.
+Aoba Island and Harbor Eight have free drive today.
+
+### Where the notes differ from the game
+
+- There are five tracks, not three. Drag racing already lives on Terminal 47 and mountain racing on Kiri Pass, so neither
+  needs building on Bayside.
+- Cars reach 210 to 225 km/h on Bayside, not 250. Traffic distances are set for that.
+- Smaller sounds still to add: a different blow-off for each car, bass from parked cars, gravel against the floor, distant sirens.
+- Drift battles score two cars against each other. Kiri Pass is the place, after step 4.
 
 ## Asset pipeline: Blender only
 

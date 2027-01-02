@@ -1,16 +1,42 @@
+import { KNOWN_FOR, type Kind } from '../core/roster';
+import type { MotorAudio } from '../core/MotorAudio';
+import { SongBar } from './SongBar';
 import { live } from '../config/tuning';
 import { clamp01 } from '../util/math';
-import { READY, type RaceEvent } from '../core/Race';
+import { READY, type RaceEvent, type RaceMode } from '../core/Race';
 import type { CarSpec } from '../car/specs';
+import type { Wreck } from '../car/CarPhysics';
+import { bondWith, rankOf, type Report, type Standing, type Words } from '../core/standing';
 import { Chart, GO, pathOf, type ChartFacts } from './Chart';
 import './hud.css';
 
 export interface RaceView {
-  mode: 'circuit' | 'sprint' | 'roam';
+  course?: 'Drag' | 'Mountain';
+  /** What ended the player's race before the finish. */
+  out?: Wreck;
+  /** The railway ahead: metres to it, whether the barriers are shutting or shut, and the seconds until the train is there and until it has gone. */
+  crossing?: { distance: number; closing: boolean; due: number; opens: number };
+  /** A stretch without a rail, ahead or beside the player. Side 1 is left. */
+  drop?: { side: number; distance: number };
+  /** Seconds in the air so far. */
+  air: number;
+  splits: readonly number[];
+  trapSpeed: number;
+  duel: boolean;
+  alongside: number;
+  mode: RaceMode;
+  /** The event the switch leads to. */
+  next: RaceMode;
+  /** Near misses in the traffic. */
+  close: { readonly count: number; readonly chain: number; readonly best: number; readonly text: string; readonly until: number };
+  /** The ordinary cars, when they are about. `way` is -1 for those coming the other way. */
+  traffic?: readonly { x: number; z: number; way: number; loose: boolean }[];
   countdown: number;
   elapsed: number;
   lap: number;
   laps: number;
+  /** The first lap begins partway round, so it is shorter than the others and no record. */
+  shortFirst?: boolean;
   checkpoint: string;
   finished: boolean;
   manual: boolean;
@@ -35,8 +61,15 @@ export interface RaceView {
     gap: number;
     times: number[];
     finish: number | null;
+    out?: Wreck;
+    kind?: Kind;
   }[];
 }
+
+/** How it ended, for the player and in the table. */
+const ENDS: Record<Wreck, [string, string]> = { fall: ['Off the mountain', 'Fell'], train: ['Hit by the train', 'Train'] };
+/** Races from one place to another. The rest go round. */
+export const oneWay = (mode: RaceMode) => mode === 'sprint' || mode === 'drag';
 
 export interface HudState {
   speedKmh: number;
@@ -52,11 +85,18 @@ export interface HudState {
   rivals: string;
   /** Which map this is, and what it is like out there. */
   place: { title: string; local: string; sky: string; surface?: string; other: string;
-    /** Named part of the track the player is in. */ sector?: string; /** Under a wide sky, often by day. */ open?: boolean; /** Free drive takes the place of the sprint. */ roams?: boolean };
+    /** Named part of the track the player is in. */ sector?: string; /** Under a wide sky, often by day. */ open?: boolean; /** Free drive takes the place of the sprint. */ roams?: boolean;
+    /** The weather here never changes. */ oneSky?: boolean };
   /** More for the big map to show. */
   chart?: ChartFacts;
   /** What the race announced since the last update. */
   events: readonly RaceEvent[];
+  /** How the player stands with the rivals, what one of them says on the grid, and what the race changed. */
+  standing: Standing;
+  words?: Words;
+  report?: Report;
+  /** The light under somebody's car, which colours their name. */
+  glowOf(name: string): number | undefined;
 }
 
 export interface HudDebug {
@@ -80,6 +120,10 @@ function formatGap(seconds: number) {
 }
 
 interface Dial { max: number; shift: number }
+
+const EVENTS: Record<RaceMode, string> = { circuit: 'Circuit', sprint: 'Sprint', roam: 'Free drive', traffic: 'Traffic', drag: 'Quarter mile' };
+/** Events that are counted in laps. */
+const lapped = (mode: RaceMode) => mode === 'circuit' || mode === 'traffic';
 
 const dialStart = 151;
 const dialSweep = 238;
@@ -150,12 +194,12 @@ function drawRoute(ctx: CanvasRenderingContext2D, race: RaceView, speed: number)
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   const line = (path: Path2D, color: string, width: number) => { ctx.strokeStyle = color; ctx.lineWidth = width / scale; ctx.stroke(path); };
-  if (race.branch && race.mode !== 'sprint') {
+  if (race.branch && !oneWay(race.mode)) {
     const short = pathOf(race.branch, false);
     line(short, '#060914', 9);
     line(short, '#31b8ff', 4);
   }
-  const path = pathOf(race.route, race.mode !== 'sprint');
+  const path = pathOf(race.route, !oneWay(race.mode));
   line(path, '#060914', 11);
   line(path, '#e3ebf3', 5.5);
   // The way to go, and where it leads.
@@ -172,7 +216,7 @@ function drawRoute(ctx: CanvasRenderingContext2D, race: RaceView, speed: number)
     }
   }
 
-  const finish = race.mode !== 'sprint' ? race.route[0] : race.route[race.route.length - 1];
+  const finish = !oneWay(race.mode) ? race.route[0] : race.route[race.route.length - 1];
   ctx.beginPath();
   ctx.arc(finish.x, finish.z, 6.6 / scale, 0, Math.PI * 2);
   ctx.strokeStyle = '#ffcd2e';
@@ -192,6 +236,18 @@ function drawRoute(ctx: CanvasRenderingContext2D, race: RaceView, speed: number)
     ctx.fillStyle = GO; ctx.strokeStyle = '#04150d'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.rect(-5.5, -5.5, 11, 11); ctx.fill(); ctx.stroke();
     ctx.restore();
+  }
+  // Everybody else on the road: amber comes towards you, grey goes your way.
+  for (const c of race.traffic ?? []) {
+    const at = spot(c);
+    if (Math.hypot(at.x, at.y + 19) > 92) continue;
+    ctx.beginPath();
+    ctx.arc(at.x, at.y, 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = c.loose ? '#ff5a3c' : c.way < 0 ? '#ffb02e' : '#9fb2c8';
+    ctx.strokeStyle = '#0a0d16';
+    ctx.lineWidth = 1.2;
+    ctx.fill();
+    ctx.stroke();
   }
   if (race.mode !== 'roam') {
     const mine = race.racers.indexOf(player);
@@ -233,7 +289,7 @@ const controls = `
   <span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Drift</span>
   <span><kbd>Shift</kbd> Nitro</span><span><kbd>C</kbd> Camera</span>
   <span><kbd>R</kbd> Reset</span><span><kbd>F</kbd> Sound</span>
-  <span><kbd>N</kbd> Next song</span><span><kbd>J</kbd> Music</span><span><kbd>[</kbd><kbd>]</kbd> Music volume</span>
+  <span><kbd>N</kbd> Next song</span><span><kbd>J</kbd> Music</span>
   <span><kbd>&minus;</kbd><kbd>=</kbd> Car volume</span>`;
 
 /** An arc above the car, straight ahead at the top, with the best drift angles marked on both sides. */
@@ -244,6 +300,17 @@ function slipGauge(): string {
   return `<svg viewBox="-150 -164 300 100"><path class="shade" d="${arc(-maxAngle - .03, maxAngle + .03)}"/><path class="rim" d="${arc(-maxAngle, maxAngle)}"/>${both('best', sweetFrom, sweetTo)}${both('end', (sweetTo + maxAngle) / 2, maxAngle)}<path id="hud-slip-needle" d="M0-128L9-106H-9Z"/></svg>`;
 }
 
+/** How things stand with one rival, in a few words. */
+function score(standing: Standing, name: string): string {
+  const { won, lost } = bondWith(standing, name);
+  return !won && !lost ? 'first meeting' : won === lost ? `level at ${won} – ${lost}` : won > lost ? `you lead ${won} – ${lost}` : `${name} leads ${lost} – ${won}`;
+}
+/** The glow under somebody's car, as a colour for their name. */
+const tint = (glow = 0xbfd4ff) => '#' + glow.toString(16).padStart(6, '0');
+
+/** Play an animation from the start, even if it is still running. */
+function replay(el: HTMLElement, name: string) { el.classList.remove(name); void el.offsetWidth; el.classList.add(name); }
+
 export class HUD {
   private readonly root = document.createElement('div');
   private readonly debug = new URLSearchParams(location.search).get('debug') === '1';
@@ -251,9 +318,11 @@ export class HUD {
   private readonly map: CanvasRenderingContext2D;
   private readonly elements = new Map<string, Element>();
   private resultsKey = '';
+  private reported?: Report;
   private top = 0;
   private ends = 0;
-  private drifted = 0;
+  /** Drift points banked since the start. */
+  drifted = 0;
   private banked = '';
   private bankedUntil = 0;
   private split = '';
@@ -296,6 +365,7 @@ export class HUD {
         </div>
       </div>
       <div id="hud-call" hidden><i id="hud-call-way"></i><span id="hud-call-text"></span><b id="hud-call-far"></b></div>
+      <div id="hud-warn" hidden><b id="hud-warn-what"></b><span id="hud-warn-hint"></span></div>
       <div id="hud-message" role="status"></div>
       <div id="hud-split"></div>
       <div id="hud-note" role="status"></div>
@@ -305,16 +375,25 @@ export class HUD {
         <p id="hud-card-line"></p>
         <span><kbd>W</kbd> Skip</span>
       </div>
+      <div id="hud-talk" role="status"><b id="hud-speaker"></b><span id="hud-words"></span></div>
       <div id="hud-drift"></div>
+      <div id="hud-near" aria-hidden="true"></div>
       <div id="hud-slip" aria-hidden="true">${slipGauge()}<span id="hud-cue"></span></div>
-      <div id="hud-start"><span><kbd>W</kbd> Start race</span><span><kbd>B</kbd> <span id="hud-switch"></span></span><span><kbd>G</kbd> <span id="hud-other"></span></span><span><kbd>V</kbd> Garage</span><span><kbd>H</kbd> Tracks</span><span><kbd>Tab</kbd> Map</span><span><kbd>Esc</kbd> Controls</span></div>
+      <div id="hud-side"></div>
+      <div id="hud-start"><span><kbd>W</kbd> Start race</span><span class="multi-event"><kbd>B</kbd> <span id="hud-switch"></span></span><span><kbd>G</kbd> <span id="hud-other"></span></span><span><kbd>V</kbd> Garage</span><span><kbd>H</kbd> Tracks</span><span class="duel-key"><kbd>X</kbd> <span id="hud-duel"></span></span><span><kbd>Esc</kbd> Controls</span></div>
       <div id="hud-track-help">${controls}</div>
       <div id="hud-results" class="veil" hidden>
         <div class="sheet">
           <h2 id="hud-result-place"></h2>
+          <p id="hud-answer"><b id="hud-answerer"></b><span id="hud-answer-words"></span></p>
           <table><thead id="hud-head"></thead><tbody id="hud-results-body"></tbody></table>
           <div class="facts" id="hud-facts"></div>
-          <div class="keys"><span><kbd>R</kbd> Restart</span><span><kbd>B</kbd> Switch event</span></div>
+          <div id="hud-standing">
+            <b id="hud-earned"></b><span id="hud-rank"></span><small id="hud-to-go"></small>
+            <div class="ladder"><div id="hud-ladder"></div></div>
+            <small id="hud-parts"></small>
+          </div>
+          <div class="keys"><span id="hud-again"><kbd>R</kbd> <span id="hud-again-text"></span></span><span class="duel-key" id="hud-settle"><kbd>X</kbd> <span id="hud-settle-text"></span></span><span class="multi-event"><kbd>B</kbd> Switch event</span></div>
         </div>
       </div>
       <div id="hud-paused" class="veil" hidden>
@@ -322,7 +401,7 @@ export class HUD {
           <h2>Paused</h2>
           <div class="keys">${controls}
             <span><kbd>M</kbd> Transmission</span><span><kbd>Q / E</kbd> Shift down / up</span>
-            <span class="race-only"><kbd>B</kbd> Switch event &amp; restart</span><button class="race-only" id="hud-plan" type="button" tabindex="-1"><kbd>Tab</kbd> Full map</button><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="race-only"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
+            <span class="race-only multi-event"><kbd>B</kbd> Switch event &amp; restart</span><button class="race-only" id="hud-plan" type="button" tabindex="-1"><kbd>Tab</kbd> Full map</button><span class="race-only"><kbd>G</kbd> Next track</span><span class="race-only"><kbd>V</kbd> Garage</span><span class="race-only"><kbd>H</kbd> Track menu</span><span class="race-only multi-event"><kbd>T</kbd> Weather</span><span><kbd>&#96;</kbd> Tuning</span>
             <p class="how">To drift: steer, tap <kbd>Space</kbd> and stay on the gas. Steer in for more angle, steer out for less, and keep the arrow in the green.</p>
             <p class="credits">Car models adapted from work by ARjun.JS, Willy Decarpentrie, wallon, Benit Kibabu, LePoint_BAT, Lexyc16, BedoyaCamilo, Nick Broad, shindedhirendra780, Emmanual Robinson Jr., mk2design; trees by LOLIPOP and LoneFennec, all CC BY 4.0. People from Microsoft Rocketbox, MIT, &copy; 2020 Microsoft</p>
         </div>
@@ -377,9 +456,13 @@ export class HUD {
     this.root.classList.toggle('finished', results);
     this.get('results').hidden = !results;
     this.get('start').hidden = !race || race.countdown < READY;
-    const stage = race?.mode === 'circuit' && race.laps === 1;
-    this.write('mode', !race ? 'Session' : race.mode === 'roam' ? 'Free drive' : race.mode === 'sprint' ? 'Sprint' : stage ? 'To go' : 'Lap');
-    this.write('lap', race?.mode !== 'circuit' ? '' : stage ? `${(race.remaining / 1000).toFixed(1)} km` : `${race.lap} / ${race.laps}`);
+    const stage = race?.mode === 'circuit' && race.laps === 1 && !race.traffic;
+    this.root.classList.toggle('one-event', race?.course === 'Mountain');
+    this.root.classList.toggle('drag', race?.course === 'Drag');
+    this.root.classList.toggle('one-sky', !!s.place.oneSky);
+    this.root.classList.toggle('wrecked', !!race?.out);
+    this.write('mode', race?.course === 'Drag' ? 'Drag' : race?.course ? 'To go' : (race?.duel ? 'Duel' : !race ? 'Session' : race.mode === 'roam' ? 'Free drive' : race.mode === 'sprint' ? 'Sprint' : stage ? 'To go' : 'Lap'));
+    this.write('lap', race?.course ? race.remaining < 1000 ? Math.round(race.remaining) + ' m' : (race.remaining / 1000).toFixed(2) + ' km' : !race || !lapped(race.mode) ? '' : stage ? `${(race.remaining / 1000).toFixed(1)} km` : `${race.lap} / ${race.laps}`);
     this.write('outside', s.place.sector ?? (s.place.surface ? `${s.place.sky}  ·  ${s.place.surface}` : ''));
     this.root.classList.toggle('open', !!s.place.open);
     this.write('sky', s.place.sky);
@@ -398,28 +481,42 @@ export class HUD {
     this.write('title', s.place.title);
     this.write('local', s.place.local);
     this.write('other', s.place.other);
-    this.write('card-kind', stage ? 'Stage' : race.mode === 'circuit' ? 'Circuit' : 'Sprint');
-    this.write('card-line', `${stage ? `${(race.remaining / 1000).toFixed(1)} km` : race.mode === 'circuit' ? `${race.laps} laps` : 'One way'}  ·  ${race.racers.length} drivers  ·  ${s.rivals}  ·  ${s.place.sky}`);
+    const foe = race.duel ? race.racers.find(r => !r.player)!.name : '', { wants } = s.standing;
+    const duel = race.duel ? 'Full grid' : wants && race.mode !== 'roam' ? `Duel ${wants.name}` : 'Duel';
+    this.write('duel', duel);
+    this.write('settle-text', duel);
+    this.speak(s, race);
+    this.write('card-kind', foe ? `Duel · vs ${foe} · ${score(s.standing, foe)}` : stage ? 'Stage' : race.mode === 'traffic' ? 'Traffic race' : race.mode === 'circuit' ? 'Circuit' : 'Sprint');
+    this.write('card-line', `${race.course === 'Drag' ? '¼ mile' : race.course ? 'Up and over, 3.8 km' : stage ? `${(race.remaining / 1000).toFixed(1)} km` : lapped(race.mode) ? `${race.laps} laps${race.traffic ? ' through traffic' : ''}` : 'One way'}  ·  ${race.racers.length} drivers  ·  ${s.rivals}  ·  ${s.place.sky}`);
     this.callOut(race);
+    this.warn(race);
     this.announce(s, race);
-    this.write('switch', race.mode !== 'circuit' ? 'Circuit' : s.place.roams ? 'Free drive' : 'Sprint');
+    this.write('switch', EVENTS[race.next]);
     const position = race.racers.findIndex(driver => driver.player) + 1;
     if (results) {
-      this.showResults(race, position, s.rivals);
+      this.showResults(race, position, s);
       return;
     }
     this.write('position', String(position));
     this.write('field', String(race.racers.length));
     const count = race.countdown;
     const signal = count > 3 ? '' : count > 0 ? String(Math.ceil(count)) : count > -.8 ? 'Go!' : '';
-    this.get('message').classList.toggle('signal', !!signal);
-    this.write('message', signal || race.checkpoint);
+    this.get('message').classList.toggle('signal', !!signal || !!race.out);
+    this.write('message', race.out ? ENDS[race.out][0] : signal || (race.air > .45 ? `In the air  ${race.air.toFixed(1)} s` : race.checkpoint));
+    const miss = race.close.until > race.elapsed && !race.finished ? race.close.text : '';
+    if (miss && this.get('near').textContent !== miss) replay(this.get('near'), 'pop');
+    this.write('near', miss);
+    this.get('side').classList.toggle('right', race.alongside < 0);
+    this.write('side', race.alongside > 0 ? '◀  Alongside' : race.alongside < 0 ? 'Alongside  ▶' : '');
     this.updateStandings(race);
     if (this.chart.open) this.chart.draw(race, s.place.title, s.place.local, s.chart);
     else drawRoute(this.map, race, speed);
   }
 
-  /** A line above the map: the song that just started, or a setting that changed. */
+  /** The song, over the map. */
+  playing(audio: MotorAudio): void { new SongBar(audio, this.root, true); }
+
+  /** A line above the map: a setting that changed. */
   note(text: string) {
     const line = this.get('note');
     line.textContent = text;
@@ -443,6 +540,27 @@ export class HUD {
     chip.classList.toggle('tight', grade > 1);
   }
 
+  /** What lies ahead that could end the race: the train, or an edge without a rail. */
+  private warn({ crossing, drop, countdown }: RaceView) {
+    const sign = this.get('warn'), on = countdown <= 0 && (!!crossing || !!drop);
+    sign.hidden = !on;
+    if (!on) return;
+    let what = '', hint = '', state = '';
+    if (crossing) {
+      const { closing, due, opens, distance } = crossing;
+      state = closing ? due > 0 ? 'soon' : 'now' : 'clear';
+      what = !closing ? 'Crossing open' : due > 0 ? `Train in ${Math.ceil(due)} s` : `Train  ·  clear in ${Math.max(1, Math.ceil(opens))} s`;
+      hint = distance > 65 ? `${Math.round(distance / 10) * 10} m  ·  Ramp right ▶` : '';
+    } else if (drop) {
+      state = drop.distance ? 'soon' : 'now';
+      what = drop.side > 0 ? '◀  No rail' : 'No rail  ▶';
+      hint = drop.distance > 10 ? `${Math.round(drop.distance / 10) * 10} m` : '';
+    }
+    this.write('warn-what', what);
+    this.write('warn-hint', hint);
+    sign.className = state;
+  }
+
   /** Splits, and an arrow when the running order changes. */
   private announce(s: HudState, race: RaceView) {
     for (const event of s.events) {
@@ -451,7 +569,7 @@ export class HUD {
         place.classList.remove('up', 'down');
         void place.offsetWidth;
         place.classList.add(event === 'overtake' ? 'up' : 'down');
-      } else if (event === 'checkpoint' || event === 'lap') {
+      } else if (race.course !== 'Drag' && (event === 'checkpoint' || event === 'lap')) {
         const mine = race.racers.find(r => r.player)!.times, lap = mine[mine.length - 1];
         const best = event === 'lap' && mine.length > 1 && lap <= Math.min(...mine);
         this.split = event === 'lap' ? `${formatTime(lap)}${best ? '  Best' : ''}` : formatTime(race.elapsed);
@@ -478,32 +596,34 @@ export class HUD {
       row.classList.toggle('player', driver.player);
       const name = row.children[1];
       if (name.textContent !== driver.name) name.textContent = driver.name;
-      const label = driver.player ? '' : driver.finish !== null ? 'FIN' : formatGap(driver.gap);
+      // Until the lights, what they are known for says more than the gap.
+      const label = driver.player ? '' : race.countdown > 3 && driver.kind ? KNOWN_FOR[driver.kind] : driver.out ? 'OUT' : driver.finish !== null ? 'FIN' : race.out ? '' : formatGap(driver.gap);
       if (row.children[2].textContent !== label) row.children[2].textContent = label;
     });
   }
 
-  private showResults(race: RaceView, position: number, rivals: string) {
-    const key = JSON.stringify([race.mode, race.racers.map(r => [r.name, r.finish, r.times])]);
+  private showResults(race: RaceView, position: number, { rivals, standing, report, glowOf }: HudState) {
+    const key = JSON.stringify([race.mode, race.racers.map(r => [r.name, r.finish, r.times, r.out])]);
     if (key === this.resultsKey) {
       // Rivals still on the road keep moving. Update the gap column between arrivals.
       const rows = this.get<HTMLTableSectionElement>('results-body').rows;
       race.racers.forEach((driver, i) => {
-        if (driver.finish !== null) return;
-        const value = formatGap(driver.gap);
-        const cell = rows[i].cells[rows[i].cells.length - 1];
+        if (driver.finish !== null || driver.out) return;
+        const value = race.out ? 'Racing' : formatGap(driver.gap);
+        const cell = rows[i].cells[rows[i].cells.length - 2];
         if (cell.textContent !== value) cell.textContent = value;
       });
       return;
     }
     this.resultsKey = key;
-    this.write('result-place', position === 1 ? 'Victory' : `Finished  ${position} / ${race.racers.length}`);
+    this.write('result-place', race.out ? ENDS[race.out][0] : position === 1 ? 'Victory' : `Finished  ${position} / ${race.racers.length}`);
+    if (report && report !== this.reported) { this.reported = report; this.showStanding(report, race, glowOf); }
     const header = ['Pos', 'Driver'];
-    const laps = race.mode === 'circuit' && race.laps > 1;
+    const laps = lapped(race.mode) && race.laps > 1;
     if (laps) {
       for (let lap = 1; lap <= race.laps; lap++) header.push(`Lap ${lap}`);
     }
-    header.push('Time');
+    header.push('Time', 'Record');
     const head = document.createElement('tr');
     for (const label of header) {
       const th = document.createElement('th');
@@ -511,9 +631,12 @@ export class HUD {
       head.append(th);
     }
     this.get('head').replaceChildren(head);
-    const best = Math.min(...race.racers.flatMap(r => r.times));
-    const mine = race.racers.find(r => r.player)!.times;
-    this.write('facts', [`${rivals} rivals`, `Top speed ${this.top} km/h`, laps ? `Best lap ${formatTime(Math.min(...mine))}` : '', `Drift ${Math.round(this.drifted)}`].filter(Boolean).join('   ·   '));
+    const whole = (times: number[]) => race.shortFirst ? times.slice(1) : times;
+    const best = Math.min(...race.racers.flatMap(r => whole(r.times)), Infinity);
+    const mine = whole(race.racers.find(r => r.player)!.times);
+    this.write('facts', race.course === 'Drag'
+      ? `60 ft  ${race.splits[0]?.toFixed(3)} s   ·   330 ft  ${race.splits[1]?.toFixed(3)} s   ·   ⅛ mile  ${race.splits[2]?.toFixed(3)} s\n1,000 ft  ${race.splits[3]?.toFixed(3)} s   ·   Finish  ${Math.round(race.trapSpeed)} km/h`
+      : [`${rivals} rivals`, `Top speed ${this.top} km/h`, laps && mine.length ? `Best lap ${formatTime(Math.min(...mine))}` : '', `Drift ${Math.round(this.drifted)}`, race.traffic ? `Near misses ${race.close.count}${race.close.best > 1 ? `, best chain ×${race.close.best}` : ''}` : ''].filter(Boolean).join('   ·   '));
     const rows = race.racers.map((driver, i) => {
       const row = document.createElement('tr');
       row.classList.toggle('player', driver.player);
@@ -523,7 +646,9 @@ export class HUD {
           cells.push(driver.times[lap] == null ? '—' : formatTime(driver.times[lap]));
         }
       }
-      cells.push(driver.finish == null ? formatGap(driver.gap) : formatTime(driver.finish));
+      cells.push(driver.out ? ENDS[driver.out][1] : driver.finish != null ? formatTime(driver.finish) : race.out ? 'Racing' : formatGap(driver.gap));
+      const { won, lost } = bondWith(standing, driver.name);
+      cells.push(driver.player ? '' : `${won} – ${lost}`);
       cells.forEach((cell, c) => {
         const at = row.insertCell();
         at.textContent = cell;
@@ -532,6 +657,38 @@ export class HUD {
       return row;
     });
     this.get('results-body').replaceChildren(...rows);
+  }
+
+  /** Somebody on the grid has a word, once the picture has settled. */
+  private speak({ words, glowOf }: HudState, race: RaceView) {
+    const on = !!words && race.countdown < (race.duel ? 6.1 : 7.4) && race.countdown > 3;
+    this.get('talk').classList.toggle('on', on);
+    if (!on) return;
+    // Whoever introduces themselves needs no label.
+    this.write('speaker', words!.line.includes(words!.name) ? '' : words!.name);
+    this.write('words', words!.line);
+    this.get('talk').style.setProperty('--who', tint(glowOf(words!.name)));
+  }
+
+  /** What they say afterwards, and what the race did for the player's name. */
+  private showStanding(report: Report, race: RaceView, glowOf: HudState['glowOf']) {
+    const { words, rematch } = report, rank = rankOf(report.after), was = rankOf(report.before);
+    this.get('answer').hidden = !words;
+    this.write('answerer', words?.name ?? '');
+    this.write('answer-words', words?.line ?? '');
+    if (words) this.get('answer').style.setProperty('--who', tint(glowOf(words.name)));
+    this.write('earned', `+${report.gained} rep`);
+    this.write('rank', report.promoted ? `New rank: ${rank.title}` : rank.title);
+    this.get('standing').classList.toggle('promoted', !!report.promoted);
+    this.write('to-go', rank.next ? `${report.after.toLocaleString('en')} / ${rank.next.from.toLocaleString('en')} to ${rank.next.title}` : `${report.after.toLocaleString('en')} rep`);
+    this.write('parts', report.parts.map(p => `${p.label} ${p.points < 0 ? '−' : '+'}${Math.abs(p.points)}`).join('   ·   '));
+    const bar = this.get('ladder');
+    bar.style.setProperty('--from', String(was.at === rank.at ? was.share : 0));
+    bar.style.setProperty('--to', String(rank.share));
+    replay(bar, 'fill');
+    this.write('again-text', race.duel ? 'Rematch' : 'Restart');
+    this.get('again').classList.toggle('wanted', !!rematch && race.duel);
+    this.get('settle').classList.toggle('wanted', !!rematch && !race.duel);
   }
 
   /** Score above, and an arc that leans the way the nose does. Its bright stretch is where the points are. */

@@ -151,6 +151,9 @@
 }
 #garage .car.on::after { transform: none; }
 
+/* The song hangs under the name of the game. */
+#garage .song { position: absolute; z-index: 3; top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.7em); left: var(--edge); }
+
 #garage footer {
   position: absolute;
   left: var(--edge);

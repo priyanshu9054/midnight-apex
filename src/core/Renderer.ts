@@ -86,7 +86,7 @@ const FinishShader = {
       vec2 away = vUv - uFocus;
       float reach = length(away * vec2(uAspect, 1.));
       float sharp = smoothstep(.75, 1.25, length((vUv - uCar.xy) / uCar.zw));
-      float blur = (uSpeed * uSpeed * .062 + uNitro * .022) * smoothstep(.10, .85, reach) * sharp;
+      float blur = (uSpeed * uSpeed * .062 + uNitro * .034) * smoothstep(.10, .85, reach) * sharp;
       vec3 color;
       if (blur > .0012) {
         color = vec3(0.);

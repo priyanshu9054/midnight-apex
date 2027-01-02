@@ -1,9 +1,9 @@
-import type { RaceView } from './HUD';
+import { oneWay, type RaceView } from './HUD';
 
 /** What else the big map can show of a place, besides its road. */
 export interface ChartFacts {
   /** Names of its parts, and where to write them. */
-  places?: { name: string; x: number; z: number; shortcut?: boolean }[];
+  places?: { name: string; x: number; z: number; shortcut?: boolean; /** Somewhere a race can end early. */ risky?: boolean }[];
   /** Outline of the land, where there is water round it. */
   land?: [number, number][];
 }
@@ -52,7 +52,7 @@ export class Chart {
     this.root.hidden = true;
     this.root.innerHTML = `<header><h3></h3><p class="facts"></p><p class="go"></p></header><button class="close" type="button" tabindex="-1" aria-label="Close the map"><kbd>Tab</kbd> <span>Close</span> ✕</button>
       <canvas aria-label="Map of the whole track"></canvas>
-      <footer><span class="you">You</span><span class="rival">Rivals</span><span class="ahead">Go this way</span><span class="gate">Checkpoint</span><span class="start">Start</span><span class="short">Shortcut</span><span class="held">Paused</span></footer>`;
+      <footer><span class="you">You</span><span class="rival">Rivals</span><span class="along">Traffic</span><span class="oncoming">Oncoming</span><span class="ahead">Go this way</span><span class="gate">Checkpoint</span><span class="start">Start</span><span class="short">Shortcut</span><span class="held">Paused</span></footer>`;
     const close = this.root.querySelector('button')!;
     close.addEventListener('pointerdown', e => e.preventDefault());
     close.addEventListener('click', () => this.toggle(false));
@@ -80,6 +80,11 @@ export class Chart {
     const mine = race.racers.findIndex(r => r.player), me = race.racers[mine];
     if (!me) return;
     this.showWay(race, me, unit);
+    for (const t of race.traffic ?? []) {
+      c.beginPath(); c.arc(this.x(t), this.y(t), 5 * unit, 0, Math.PI * 2);
+      c.fillStyle = t.loose ? '#ff5a3c' : t.way < 0 ? '#ffb02e' : '#9fb2c8'; c.strokeStyle = '#0a0d16'; c.lineWidth = 1.5 * unit;
+      c.fill(); c.stroke();
+    }
     if (race.mode !== 'roam') this.showCars(race, mine, unit);
     c.save();
     c.translate(this.x(me), this.y(me));
@@ -154,7 +159,7 @@ export class Chart {
   }
 
   private lay(race: RaceView, title: string, local: string, { places = [], land }: ChartFacts, w: number, h: number): void {
-    const { route, branch } = race, closed = race.mode !== 'sprint', unit = Math.min(w, h) / 620;
+    const { route, branch } = race, closed = !oneWay(race.mode), unit = Math.min(w, h) / 620;
     this.canvas.width = this.still.width = w;
     this.canvas.height = this.still.height = h;
     const xs = route.map(p => p.x), zs = route.map(p => p.z), west = Math.max(...xs), east = Math.min(...xs), north = Math.max(...zs), south = Math.min(...zs), pad = 44 * unit;
@@ -214,7 +219,7 @@ export class Chart {
       }
       for (let u = -half; u <= half; u += 8 * unit) taken.push([x + u, y]);
       c.lineWidth = 5 * unit; c.strokeStyle = '#050912e0'; c.strokeText(p.name, x, y);
-      c.fillStyle = p.shortcut ? SHORT : '#fff'; c.fillText(p.name, x, y);
+      c.fillStyle = p.shortcut ? SHORT : p.risky ? '#ff6a55' : '#fff'; c.fillText(p.name, x, y);
     }
     c.font = `italic 700 ${17 * unit}px Rajdhani, Arial, sans-serif`; c.fillStyle = '#dbe6f5';
     c.fillText('N', w - 20 * unit, 32 * unit);
@@ -230,6 +235,7 @@ export class Chart {
     this.root.querySelector('h3')!.append(`${title} `, Object.assign(document.createElement('i'), { textContent: local }));
     this.root.querySelector('.facts')!.textContent = [`${(metres / 1000).toFixed(1)} km`, climb > 2 ? `${Math.round(climb)} m of climb` : '', `${Math.round((west - east + 40) / 10) * 10} × ${Math.round((north - south + 40) / 10) * 10} m`].filter(Boolean).join('  ·  ');
     this.root.querySelector<HTMLElement>('.short')!.hidden = !branch;
+    for (const key of ['.along', '.oncoming']) this.root.querySelector<HTMLElement>(key)!.hidden = !race.traffic;
     for (const key of ['.rival', '.gate']) this.root.querySelector<HTMLElement>(key)!.hidden = race.mode === 'roam';
   }
 }

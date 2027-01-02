@@ -33,6 +33,8 @@ function coachwork(stations: Station[]) {
 
 export interface ParkingSpot {
   x: number; z: number; yaw: number; tint: THREE.Color;
+  /** Optional full transform on sloping pullouts. */
+  pose?: THREE.Matrix4;
 }
 
 /** Two silhouettes share trim, wheels and lamp tooling. Batch each finish across the block. */
@@ -146,7 +148,8 @@ export async function modelFleet(spots: ParkingSpot[]): Promise<{ group: THREE.G
         const tint = role === 'paint' ? spot.tint : role === 'taillight' || role === 'headlight' ? new THREE.Color().setScalar(lampsOn ? 1 : .05) : white;
         for (let w = 0; w < (shape.wheel ? 4 : 1); w++) {
           const id = mesh.addInstance(geometry);
-          place.makeRotationY(spot.yaw).setPosition(spot.x, .02, spot.z);
+          if (spot.pose) place.copy(spot.pose);
+          else place.makeRotationY(spot.yaw).setPosition(spot.x, .02, spot.z);
           if (shape.wheel) {
             const at = templates[shape.model].hubs[w];
             place.multiply(hub.makeRotationY(at.x < 0 ? Math.PI : 0).setPosition(at));

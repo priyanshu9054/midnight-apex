@@ -472,13 +472,21 @@ export class RaceGrid {
   }
 
   /** `indoors` fits the gate under a ceiling and leaves out the barriers, for a track that has its own. */
-  constructor(scene: THREE.Scene, start: THREE.Vector3, yaw: number, private readonly indoors = false) {
+  constructor(scene: THREE.Scene, start: THREE.Vector3, yaw: number, private readonly indoors = false, roadside = false) {
     peopleLight.uDay.value = 0;
     const root = new THREE.Group();
     root.name = 'race_grid';
     root.position.copy(start);
     root.rotation.y = yaw;
     scene.add(root);
+    if (roadside) {
+      this.neon = new THREE.MeshBasicMaterial();
+      this.lamps = [];
+      this.smoke = () => {};
+      root.add(this.marshal.person);
+      this.update(0,8,start,undefined,true);
+      return;
+    }
     const metal = new Batch();
     const glow = new Batch();
     this.lamps = indoors ? buildLowGate(root,metal,glow) : buildGate(root,metal,glow);
@@ -494,7 +502,7 @@ export class RaceGrid {
   }
 
   /** `show` is what the player is doing, for the people who came to see it. */
-  update(dt: number, countdown: number, eye: THREE.Vector3, show?: Show) {
+  update(dt: number, countdown: number, eye: THREE.Vector3, show?: Show, duel = false) {
     this.clock += dt;
     const time = this.clock;
     // The noise builds with the lights and settles once the field has gone.
@@ -509,7 +517,7 @@ export class RaceGrid {
     const retreat = THREE.MathUtils.smoothstep(-countdown,0,.53);
     const exit = THREE.MathUtils.smoothstep(-countdown,.12,.48);
     this.marshal.person.visible = exit < 1;
-    this.marshal.person.position.set(2.55,.022+.043*Math.abs(Math.sin(exit*8)),6-retreat*1.5);
+    this.marshal.person.position.set(duel ? 0 : 2.55,.022+.043*Math.abs(Math.sin(exit*8)),6-retreat*1.5);
     this.marshal.person.rotation.y = exit * -Math.PI/2;
     this.marshal.wave(time,dt,countdown > 3 ? .8 : 0,1-exit);
     this.smoke(time,countdown,this.strength);

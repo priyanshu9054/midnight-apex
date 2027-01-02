@@ -201,6 +201,8 @@
 #hud-chart footer span::before { content: ''; display: inline-block; width: .7em; height: .7em; margin-right: .45em; border-radius: 50%; }
 #hud-chart footer .you::before { background: #22d8ff; clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%); border-radius: 0; }
 #hud-chart footer .rival::before { background: #ff4f43; }
+#hud-chart footer .along::before { background: #9fb2c8; }
+#hud-chart footer .oncoming::before { background: #ffb02e; }
 #hud-chart footer .start::before { box-shadow: inset 0 0 0 .2em #ffcd2e; }
 #hud-chart footer .short::before { background: #31b8ff; height: .25em; border-radius: 1em; vertical-align: .2em; width: 1.3em; }
 #hud-chart footer .ahead::before { background: #3df08c; height: .3em; border-radius: 1em; vertical-align: .18em; width: 1.3em; }
@@ -294,6 +296,26 @@
 }
 #hud-message.signal { font-size: 5em; color: white; top: 34%; }
 #hud-drift { top: 18.5%; color: #ffba41; font-size: 1.55em; }
+/* A near miss: big enough to read at the edge of the eye, and gone before it is in the way. */
+#hud-near {
+  position: absolute;
+  top: 26%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 1.75em;
+  font-style: italic;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+  color: #7df3ff;
+  text-shadow: 0 0 .7em #00b4ff88, 0 2px 6px #000;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#hud-near.pop { animation: hud-near-pop .28s cubic-bezier(.2, 1.5, .4, 1); }
+#hud-near:empty, #hud.charting #hud-near { display: none; }
+@keyframes hud-near-pop { from { transform: translateX(-50%) scale(1.45); opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { #hud-near.pop { animation: none; } }
 #hud-message.signal { text-shadow: 0 0 .5em #ff2a4a99, 0 2px 8px #000; }
 #hud-slip {
   position: absolute;
@@ -327,10 +349,19 @@
   color: #e8f2ff;
 }
 #hud-split.best, #hud td.best { color: #d98bff; }
+#hud > .song {
+  position: absolute;
+  left: max(var(--edge), env(safe-area-inset-left));
+  bottom: calc(var(--floor) + 14em);
+  opacity: .82;
+}
+#hud > .song:hover { opacity: 1; }
+#hud:not(.one-sky):has(#hud-weather) > .song { bottom: calc(var(--floor) + 16.4em); }
+#hud:is(.charting, .finished, .intro) > .song { opacity: 0; pointer-events: none; }
 #hud-note {
   position: absolute;
   left: max(var(--edge), env(safe-area-inset-left));
-  bottom: calc(var(--floor) + 14.4em);
+  bottom: calc(var(--floor) + 19.4em);
   max-width: 22em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -372,7 +403,28 @@
 #hud::after { bottom: 0; transform-origin: bottom; }
 #hud.intro::before, #hud.intro::after { transform: none; }
 #hud > * { transition: opacity .35s; }
-#hud.intro > :not(#hud-card) { opacity: 0; }
+#hud.intro > :not(#hud-card, #hud-talk.on) { opacity: 0; }
+/* A rival has a word: a subtitle in the black under the picture. */
+#hud-talk {
+  position: absolute;
+  z-index: 1;
+  inset: auto max(var(--edge), env(safe-area-inset-right)) 0 max(var(--edge), env(safe-area-inset-left));
+  height: 8.5vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .7em;
+  opacity: 0;
+  font-size: 1.5em;
+  line-height: 1.15;
+}
+#hud.intro > #hud-talk.on { opacity: 1; }
+#hud:not(.intro) > #hud-talk { transition: none; }
+#hud-talk b, #hud-answer b { color: color-mix(in srgb, var(--who, #bfd4ff) 55%, #fff); text-transform: uppercase; letter-spacing: .06em; }
+#hud-talk span, #hud-answer span { font-weight: 600; text-wrap: balance; }
+#hud-answer { margin: -.5em 0 1em; font-size: 1.35em; }
+#hud-answer b { margin-right: .6em; }
+#hud-talk b:empty { display: none; }
 #hud-card {
   position: absolute;
   left: max(var(--edge), env(safe-area-inset-left));
@@ -388,6 +440,20 @@
 #hud-card > span { font-size: .86em; text-transform: uppercase; color: #c8d5e6; }
 #hud .credits { margin: 2.4em 0 0; font-size: .8em; font-weight: 600; color: #aebcd0; }
 #hud .how { grid-column: 1 / -1; flex-basis: 100%; max-width: 46em; margin: .3em auto 0; line-height: 1.45; text-align: center; }
+/* What the race did for the player's name. */
+#hud-standing { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: .3em 1em; margin-top: 1.2em; padding: .7em 1em .8em; background: #020612c4; text-align: left; }
+#hud-earned { font-size: 1.7em; color: #ffcd2e; text-transform: uppercase; }
+#hud-rank { font-size: 1.3em; text-transform: uppercase; }
+#hud-standing.promoted #hud-rank { color: #ffcd2e; }
+#hud-standing small { font-size: 1em; color: #c8d5e6; white-space: pre-wrap; }
+#hud-to-go { justify-self: end; }
+#hud-standing .ladder, #hud-parts { grid-column: 1 / -1; }
+#hud-standing .ladder { height: 6px; background: #889ab83f; }
+#hud-ladder { height: 100%; background: #ffcd2e; transform: scaleX(var(--to, 0)); transform-origin: left; }
+#hud-ladder.fill { animation: hud-ladder 1.1s .25s cubic-bezier(.2,.7,.2,1) backwards; }
+@keyframes hud-ladder { from { transform: scaleX(var(--from, 0)); } }
+#hud .keys .wanted { color: #ffcd2e; }
+#hud .keys .wanted kbd { border-color: #ffcd2e; }
 #hud .facts { margin-top: 1.1em; font-size: 1.12em; color: #dbe6f5; white-space: pre-wrap; }
 
 #hud-start, #hud-track-help {
@@ -485,8 +551,83 @@
   #hud .clock { font-size: .82em; gap: .52em; }
   #hud .rankings { width: 10.7em; }
 }
+/* A phone on its side: everything on the sheet, closer together. */
+@media (max-height: 480px) {
+  #hud .sheet { padding: 0; }
+  #hud h2 { font-size: 1.7em; margin-bottom: .1em; }
+  #hud-answer { margin: 0 0 .4em; font-size: 1.1em; }
+  #hud-results :is(th, td) { padding-block: .14em; }
+  #hud-results .facts { margin-top: .4em; font-size: 1em; }
+  #hud-standing { margin-top: .4em; padding-block: .25em .35em; gap: .15em 1em; }
+  #hud-parts { display: none; }
+  #hud-results .keys { margin: .6em auto 0; }
+}
 @media (max-height: 365px) {
   #hud ol { display: none; }
   #hud .keys { margin: 1em auto; }
   #hud .sheet { font-size: 9px; }
+}
+
+#hud-side {
+  position: absolute;
+  top: 48%;
+  left: var(--edge);
+  padding: .45em .8em;
+  background: linear-gradient(90deg, #051323de, transparent);
+  font-size: .86em;
+  font-weight: 800;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 0 1px 5px black;
+  pointer-events: none;
+}
+#hud-side.right {
+  left: auto;
+  right: var(--edge);
+  background: linear-gradient(270deg, #051323de, transparent);
+}
+#hud-side:empty, #hud.charting #hud-side { display: none; }
+
+#hud.one-event .multi-event, #hud.one-sky #hud-weather, #hud.drag .duel-key { display: none; }
+
+/* What can end a race: a train, or an edge with nothing beside it. Under the co-driver's call. */
+#hud-warn {
+  position: absolute;
+  top: calc(max(var(--edge), env(safe-area-inset-top)) + 2.5em);
+  left: 50%;
+  transform: translateX(-50%) skewX(-12deg);
+  padding: .2em .8em .24em;
+  display: flex;
+  gap: .7em;
+  align-items: baseline;
+  font-size: 1.35em;
+  line-height: 1.1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: none;
+  color: #17130a;
+  background: #ffcb2e;
+}
+#hud-warn[hidden] { display: none; }
+#hud-warn > * { transform: skewX(12deg); }
+#hud-warn > span { font-size: .8em; font-weight: 600; opacity: .85; }
+#hud-warn > span:empty { display: none; }
+#hud-warn.clear { background: #103a2bd9; color: #7dffbd; }
+#hud-warn.now { background: #ff3b2a; color: #fff; }
+@media (prefers-reduced-motion: no-preference) {
+  #hud-warn.now { animation: hud-warn .5s steps(2, jump-none) infinite; }
+  @keyframes hud-warn { from { background: #ff3b2a; } to { background: #b31508; } }
+}
+#hud:is(.charting, .finished, .intro, .wrecked) > #hud-warn { display: none; }
+/* Whatever else has to be said waits under it. */
+#hud:has(> #hud-warn:not([hidden])) > #hud-message:not(.signal) { top: calc(max(var(--edge), env(safe-area-inset-top)) + 3.6em); }
+#hud:has(> #hud-warn:not([hidden])) > #hud-split { top: calc(max(var(--edge), env(safe-area-inset-top)) + 6.9em); }
+#hud.wrecked #hud-message.signal { font-size: 3.6em; color: #ff5b47; text-shadow: 0 2px 10px #000, 0 0 .6em #50000099; }
+/* On an upright phone the list and the clock meet at the top, so the calls wait under them. */
+@media (max-width: 510px) and (orientation: portrait) {
+  #hud > #hud-call { top: 21%; }
+  #hud > #hud-warn { top: calc(21% + 2.3em); }
+  #hud > #hud-message:not(.signal), #hud.open #hud-message:not(.signal), #hud:has(> #hud-warn:not([hidden])) > #hud-message:not(.signal) { top: 31%; }
+  #hud > #hud-split, #hud.open #hud-split, #hud:has(> #hud-warn:not([hidden])) > #hud-split { top: 35%; }
 }
